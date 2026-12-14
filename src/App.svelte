@@ -13,13 +13,14 @@
   import { initIncoming } from './lib/incoming'
   import Toast from './components/Toast.svelte'
   import { library } from './lib/library.svelte'
+  import { storage } from './lib/storage.svelte'
 
   let ready = $state(false)
 
   onMount(() => {
     watchSystemDark((d) => (appSettings.systemDark = d))
     onBackButton(() => nav.back())
-    void Promise.all([appSettings.load(), library.load(), reading.load()]).then(() => {
+    void Promise.all([appSettings.load(), library.load(), reading.load(), storage.load()]).then(() => {
       ready = true
       void library.seedDemoBooksOnce()
       void downloads.init()

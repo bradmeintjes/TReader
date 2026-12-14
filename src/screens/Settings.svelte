@@ -5,6 +5,50 @@
   import { appInfo, type AppInfo } from '../lib/platform'
   import { library } from '../lib/library.svelte'
   import { toast } from '../lib/toast.svelte'
+  import BottomSheet from '../components/BottomSheet.svelte'
+  import { lastBackupLabel } from '../lib/backup'
+  import { isNative } from '../lib/platform'
+  import { restoreMessage, storage } from '../lib/storage.svelte'
+
+  let folderSheet = $state(false)
+
+  async function attempt(work: () => Promise<void>) {
+    try {
+      await work()
+    } catch (e) {
+      toast.show(e instanceof Error && e.message ? e.message : 'Something went wrong.')
+    }
+  }
+
+  function bookFolder() {
+    if (!isNative) return toast.show('Book folders need the Android app.')
+    if (storage.folder) folderSheet = true
+    else void pickFolder()
+  }
+
+  const pickFolder = () =>
+    attempt(async () => {
+      folderSheet = false
+      if (await storage.changeFolder()) toast.show(`Books are now in ${storage.folder}.`)
+    })
+
+  const useAppStorage = () =>
+    attempt(async () => {
+      folderSheet = false
+      await storage.useAppStorage()
+      toast.show('Books are now in app storage.')
+    })
+
+  const backup = () =>
+    attempt(async () => {
+      if (await storage.backup()) toast.show('Backup saved.')
+    })
+
+  const restore = () =>
+    attempt(async () => {
+      const s = await storage.restore()
+      if (s) toast.show(restoreMessage(s))
+    })
 
   let addingDemo = $state(false)
   async function addDemo() {
@@ -49,12 +93,50 @@
   <section>
     <h2>LIBRARY</h2>
     <div class="card-list">
-      <button class="row" onclick={addDemo} disabled={addingDemo}>
+      <button class="row" onclick={bookFolder} disabled={!!storage.busy}>
+        <span class="labels">
+          <span class="label">Book folder</span>
+          <span class="sub" data-testid="book-folder">{storage.folder ?? 'App storage'}</span>
+        </span>
+        <span class="value">{storage.busy === 'folder' ? 'Moving…' : 'Change'}</span>
+      </button>
+      <button class="row divided" onclick={backup} disabled={!!storage.busy}>
+        <span class="labels">
+          <span class="label">Back up library</span>
+          <span class="sub">Books, progress and settings in one file</span>
+        </span>
+        <span class="value">{storage.busy === 'backup' ? 'Saving…' : 'Export'}</span>
+      </button>
+      <button class="row divided" onclick={restore} disabled={!!storage.busy}>
+        <span class="labels">
+          <span class="label">Restore from backup</span>
+          <span class="sub" data-testid="last-backup">{lastBackupLabel(storage.lastBackupAt)}</span>
+        </span>
+        <span class="value">{storage.busy === 'restore' ? 'Restoring…' : 'Import'}</span>
+      </button>
+      <button class="row divided" onclick={addDemo} disabled={addingDemo}>
         <span class="labels">
           <span class="label">Demo books</span>
           <span class="sub">Pride and Prejudice and The Tell-Tale Heart</span>
         </span>
         <span class="value">{addingDemo ? 'Adding…' : 'Add'}</span>
+      </button>
+    </div>
+  </section>
+
+  <section>
+    <h2>DOWNLOADS</h2>
+    <div class="card-list">
+      <button
+        class="row"
+        role="switch"
+        aria-checked={storage.keepSharing}
+        onclick={() => storage.setKeepSharing(!storage.keepSharing)}>
+        <span class="labels">
+          <span class="label">Keep sharing after download</span>
+          <span class="sub">Seed finished torrents while the app is open</span>
+        </span>
+        <span class="value" class:quiet={!storage.keepSharing}>{storage.keepSharing ? 'On' : 'Off'}</span>
       </button>
     </div>
   </section>
@@ -73,7 +155,25 @@
   </section>
 </div>
 
+{#if folderSheet}
+  <BottomSheet label="Book folder" onclose={() => (folderSheet = false)}>
+    <button class="item" onclick={pickFolder}>Choose another folder</button>
+    <button class="item" onclick={useAppStorage}>Use app storage</button>
+  </BottomSheet>
+{/if}
+
 <style>
+  .item {
+    height: 52px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--ui-text);
+    font-size: 15px;
+    font-weight: 500;
+    text-align: left;
+  }
   .settings {
     gap: 18px;
   }

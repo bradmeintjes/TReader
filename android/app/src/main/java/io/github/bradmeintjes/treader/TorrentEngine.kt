@@ -22,7 +22,7 @@ object TorrentEngine {
         fun onIdle()
     }
 
-    private class Job(val id: String, val magnet: String, var title: String) {
+    private class Job(val id: String, val magnet: String, var title: String, val keepSharing: Boolean) {
         @Volatile var cancelled = false
         @Volatile var handle: TorrentHandle? = null
         @Volatile var progress = 0.0
@@ -30,6 +30,8 @@ object TorrentEngine {
 
     var listener: Listener? = null
     private val jobs = ConcurrentHashMap<String, Job>()
+    /** Finished torrents still seeding ("Keep sharing after download"), with their data dirs. */
+    private val seeding = ConcurrentHashMap<String, Pair<TorrentHandle, File>>()
     private val pool = Executors.newCachedThreadPool()
     private var session: SessionManager? = null
 
@@ -48,9 +50,9 @@ object TorrentEngine {
     private fun session(): SessionManager =
         session ?: SessionManager(false).also { it.start(); session = it }
 
-    fun start(context: Context, id: String, magnet: String, title: String) {
+    fun start(context: Context, id: String, magnet: String, title: String, keepSharing: Boolean = false) {
         if (jobs.containsKey(id)) return
-        val job = Job(id, magnet, title)
+        val job = Job(id, magnet, title, keepSharing)
         jobs[id] = job
         val root = File(context.cacheDir, "torrents/$id")
         val out = File(context.cacheDir, "downloads/$id")
@@ -68,12 +70,27 @@ object TorrentEngine {
         jobs.remove(job.id)
         if (jobs.isEmpty()) {
             listener?.onIdle()
-            // Nothing left to share: stop the session so it doesn't keep the radio busy.
-            synchronized(this) {
-                session?.stop()
-                session = null
-            }
+            stopSessionIfUnused()
         }
+    }
+
+    @Synchronized
+    private fun stopSessionIfUnused() {
+        // Nothing left to fetch or share: stop the session so it doesn't keep the radio busy.
+        if (jobs.isEmpty() && seeding.isEmpty()) {
+            session?.stop()
+            session = null
+        }
+    }
+
+    /** Stop sharing every finished torrent and delete its data. */
+    fun stopSeeding() {
+        for ((id, entry) in seeding) {
+            seeding.remove(id)
+            runCatching { session?.remove(entry.first) }
+            entry.second.deleteRecursively()
+        }
+        stopSessionIfUnused()
     }
 
     private fun run(job: Job, root: File, out: File) {
@@ -128,14 +145,21 @@ object TorrentEngine {
             }
             if (job.cancelled) return
             handle.flushCache()
-            runCatching { s.remove(handle) }
-            Thread.sleep(500)
+            if (!job.keepSharing) {
+                runCatching { s.remove(handle) }
+                Thread.sleep(500)
+            }
             val src = File(root, files.filePath(index))
             out.deleteRecursively()
             out.mkdirs()
             val name = DownloadNames.sanitize(src.name)
             val dest = File(out, name)
-            if (!src.renameTo(dest)) src.copyTo(dest, overwrite = true)
+            if (job.keepSharing) {
+                src.copyTo(dest, overwrite = true)
+                seeding[job.id] = handle to root
+            } else if (!src.renameTo(dest)) {
+                src.copyTo(dest, overwrite = true)
+            }
             finish(job)
             listener?.onDone(job.id, dest.absolutePath, name)
         } catch (e: TorrentError) {
@@ -151,7 +175,7 @@ object TorrentEngine {
                 listener?.onError(job.id, "Download failed")
             }
         } finally {
-            root.deleteRecursively()
+            if (!seeding.containsKey(job.id)) root.deleteRecursively()
         }
     }
 }
