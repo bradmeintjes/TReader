@@ -11,7 +11,7 @@
     d.status === 'failed'
       ? (d.error ?? 'Download failed')
       : d.status === 'queued' || d.progress === 0
-        ? 'Starting…'
+        ? d.kind === 'magnet' ? 'Finding peers…' : 'Starting…'
         : `${Math.round(d.progress * 100)}%`
 </script>
 

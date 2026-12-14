@@ -1,4 +1,4 @@
-// Downloads: direct http(s) links now, magnet links once the torrent engine lands.
+// Downloads: direct http(s) links and magnet links (torrents run natively in a foreground service).
 // Finished books go straight into the library and leave this list.
 import { db, type DownloadRecord } from './db'
 import { library } from './library.svelte'
@@ -21,14 +21,22 @@ export class Downloads {
     this.started = true
     this.items = (await (await db()).getAll('downloads')).sort((a, b) => a.createdAt - b.createdAt)
     if (isNative) {
-      await nativeDownloads.addListener('progress', ({ id, received, total }) =>
-        this.patch(id, { status: 'running', progress: total > 0 ? received / total : 0 }, false),
+      await nativeDownloads.addListener('progress', ({ id, received, total, title }) =>
+        this.progress(id, total > 0 ? received / total : 0, title),
       )
       await nativeDownloads.addListener('done', ({ id, path, name }) => void this.finishNative(id, path, name))
       await nativeDownloads.addListener('error', ({ id, message }) => void this.fail(id, message))
     }
     // Downloads cut off by the app closing start again.
     for (const d of this.items) if (d.status === 'running' || d.status === 'queued') void this.run(d)
+  }
+
+  /** Torrents report their real name once the metadata arrives; keep it. */
+  private async progress(id: string, progress: number, title?: string) {
+    const d = this.items.find((x) => x.id === id)
+    if (!d) return
+    const rename = !!title && title !== d.title
+    await this.patch(id, { status: 'running', progress, ...(rename ? { title } : {}) }, rename)
   }
 
   private async save(d: DownloadRecord) {
@@ -78,16 +86,16 @@ export class Downloads {
     if (!d) return
     await (await db()).delete('downloads', id)
     this.items = this.items.filter((x) => x.id !== id)
-    if (isNative && d.kind === 'http') await nativeDownloads.cancel({ id })
+    if (isNative) await nativeDownloads.cancel({ id })
   }
 
   private async run(d: DownloadRecord) {
-    if (d.kind === 'magnet') {
-      await this.fail(d.id, 'Torrents arrive in the next update')
+    if (d.kind === 'magnet' && !isNative) {
+      await this.fail(d.id, 'Torrents need the Android app')
       return
     }
     await this.patch(d.id, { status: 'running' })
-    if (isNative) await nativeDownloads.start({ id: d.id, url: d.url })
+    if (isNative) await nativeDownloads.start({ id: d.id, url: d.url, title: d.title })
     else await this.fetchInBrowser(d)
   }
 

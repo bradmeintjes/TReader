@@ -2,10 +2,10 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 export interface DownloadsPlugin {
-  start(o: { id: string; url: string }): Promise<void>
+  start(o: { id: string; url: string; title?: string }): Promise<void>
   cancel(o: { id: string }): Promise<void>
   remove(o: { id: string }): Promise<void>
-  addListener(e: 'progress', fn: (d: { id: string; received: number; total: number }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'progress', fn: (d: { id: string; received: number; total: number; title?: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'done', fn: (d: { id: string; path: string; name: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'error', fn: (d: { id: string; message: string }) => void): Promise<PluginListenerHandle>
 }

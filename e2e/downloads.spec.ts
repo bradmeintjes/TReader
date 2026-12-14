@@ -76,3 +76,9 @@ test('failures show on the Downloads screen with Retry and a badge', async ({ pa
   await page.getByRole('button', { name: 'Downloads' }).click()
   await expect(page.getByTestId('download-row')).toHaveCount(1)
 })
+
+test('a magnet link in the web build explains torrents need the Android app', async ({ page }) => {
+  const sheet = await addLink(page, 'magnet:?xt=urn:btih:5a8ce26e8a19a877d8ccc927fcc18e34e1f5ff67&dn=Emma')
+  await sheet.getByRole('button', { name: 'Download book' }).click()
+  await expect(page.getByTestId('download-row')).toContainText('Torrents need the Android app')
+})
