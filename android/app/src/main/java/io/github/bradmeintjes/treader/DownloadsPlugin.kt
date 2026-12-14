@@ -60,7 +60,7 @@ class DownloadsPlugin : Plugin(), TorrentEngine.Listener {
         if (url.startsWith("magnet:", ignoreCase = true)) {
             val title = call.getString("title") ?: "Downloading"
             askForNotifications()
-            TorrentEngine.start(context, id, url, title)
+            TorrentEngine.start(context, id, url, title, call.getBoolean("keepSharing", false) == true)
             TorrentService.ensureRunning(context)
         } else {
             running[id]?.cancel(true)
@@ -75,6 +75,12 @@ class DownloadsPlugin : Plugin(), TorrentEngine.Listener {
         running.remove(id)?.cancel(true)
         TorrentEngine.cancel(id)
         dir(id).deleteRecursively()
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun setKeepSharing(call: PluginCall) {
+        if (call.getBoolean("on", false) != true) TorrentEngine.stopSeeding()
         call.resolve()
     }
 

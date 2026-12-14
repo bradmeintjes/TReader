@@ -2,7 +2,9 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 export interface DownloadsPlugin {
-  start(o: { id: string; url: string; title?: string }): Promise<void>
+  start(o: { id: string; url: string; title?: string; keepSharing?: boolean }): Promise<void>
+  /** Off stops seeding finished torrents straight away. */
+  setKeepSharing(o: { on: boolean }): Promise<void>
   cancel(o: { id: string }): Promise<void>
   remove(o: { id: string }): Promise<void>
   addListener(e: 'progress', fn: (d: { id: string; received: number; total: number; title?: string }) => void): Promise<PluginListenerHandle>

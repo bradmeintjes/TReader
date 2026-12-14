@@ -5,6 +5,7 @@ import { library } from './library.svelte'
 import { parseLink } from './links'
 import { nativeDownloads, readNativeFile } from './native'
 import { isNative } from './platform'
+import { storage } from './storage.svelte'
 import { toast } from './toast.svelte'
 
 export class Downloads {
@@ -95,7 +96,7 @@ export class Downloads {
       return
     }
     await this.patch(d.id, { status: 'running' })
-    if (isNative) await nativeDownloads.start({ id: d.id, url: d.url, title: d.title })
+    if (isNative) await nativeDownloads.start({ id: d.id, url: d.url, title: d.title, keepSharing: storage.keepSharing })
     else await this.fetchInBrowser(d)
   }
 

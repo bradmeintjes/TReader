@@ -11,9 +11,16 @@ class MainActivity : BridgeActivity() {
         registerPlugin(ReaderControlsPlugin::class.java)
         registerPlugin(DownloadsPlugin::class.java)
         registerPlugin(IncomingPlugin::class.java)
+        registerPlugin(BookStorePlugin::class.java)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) incoming()?.handle(intent)
+    }
+
+    override fun onDestroy() {
+        // "Keep sharing" lasts while the app is open; closing it stops seeding.
+        if (isFinishing) TorrentEngine.stopSeeding()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
