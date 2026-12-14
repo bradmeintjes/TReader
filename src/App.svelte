@@ -7,6 +7,8 @@
   import Library from './screens/Library.svelte'
   import Downloads from './screens/Downloads.svelte'
   import Settings from './screens/Settings.svelte'
+  import Reader from './screens/Reader.svelte'
+  import { reading } from './lib/reading.svelte'
   import Toast from './components/Toast.svelte'
   import { library } from './lib/library.svelte'
 
@@ -15,7 +17,7 @@
   onMount(() => {
     watchSystemDark((d) => (appSettings.systemDark = d))
     onBackButton(() => nav.back())
-    void Promise.all([appSettings.load(), library.load()]).then(() => {
+    void Promise.all([appSettings.load(), library.load(), reading.load()]).then(() => {
       ready = true
       void library.seedDemoBooksOnce()
     })
@@ -36,6 +38,10 @@
       <Downloads />
     {:else if nav.current.name === 'settings'}
       <Settings />
+    {:else if nav.current.name === 'reader'}
+      {#key nav.current.bookId}
+        <Reader bookId={nav.current.bookId} />
+      {/key}
     {/if}
   </div>
   <Toast />
