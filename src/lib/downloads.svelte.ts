@@ -76,8 +76,8 @@ export class Downloads {
   async remove(id: string) {
     const d = this.items.find((x) => x.id === id)
     if (!d) return
-    this.items = this.items.filter((x) => x.id !== id)
     await (await db()).delete('downloads', id)
+    this.items = this.items.filter((x) => x.id !== id)
     if (isNative && d.kind === 'http') await nativeDownloads.cancel({ id })
   }
 
