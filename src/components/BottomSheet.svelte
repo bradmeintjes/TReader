@@ -1,0 +1,52 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte'
+  import { onMount } from 'svelte'
+  import { fade, fly } from 'svelte/transition'
+  import { nav } from '../lib/nav.svelte'
+
+  let { label, onclose, children }: { label: string; onclose: () => void; children: Snippet } = $props()
+
+  onMount(() => nav.pushOverlay(() => onclose()))
+</script>
+
+<button class="scrim" aria-label="Close" onclick={onclose} transition:fade={{ duration: 150 }}></button>
+<div class="sheet" role="dialog" aria-label={label} transition:fly={{ y: 300, duration: 200 }}>
+  <span class="handle" aria-hidden="true"></span>
+  {@render children()}
+</div>
+
+<style>
+  .scrim {
+    position: fixed;
+    inset: 0;
+    border: none;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 20;
+  }
+  .sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 21;
+    border-radius: 22px 22px 0 0;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    padding: 10px 12px calc(20px + var(--safe-bottom));
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.2);
+    max-height: 90%;
+    overflow-y: auto;
+  }
+  .handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--ui-line);
+    align-self: center;
+    margin-bottom: 12px;
+    flex-shrink: 0;
+  }
+</style>

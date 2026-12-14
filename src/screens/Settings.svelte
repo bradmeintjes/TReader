@@ -3,6 +3,19 @@
   import ScreenHeader from '../components/ScreenHeader.svelte'
   import { appSettings, darkModeLabel } from '../lib/settings.svelte'
   import { appInfo, type AppInfo } from '../lib/platform'
+  import { library } from '../lib/library.svelte'
+  import { toast } from '../lib/toast.svelte'
+
+  let addingDemo = $state(false)
+  async function addDemo() {
+    addingDemo = true
+    try {
+      await library.addDemoBooks()
+      toast.show('Demo books are in your library.')
+    } finally {
+      addingDemo = false
+    }
+  }
 
   let info = $state<AppInfo | null>(null)
   onMount(() => {
@@ -29,6 +42,19 @@
           <span class="sub">Library and menus</span>
         </span>
         <span class="value" data-testid="dark-mode-value">{darkModeLabel(appSettings.darkMode)}</span>
+      </button>
+    </div>
+  </section>
+
+  <section>
+    <h2>LIBRARY</h2>
+    <div class="card-list">
+      <button class="row" onclick={addDemo} disabled={addingDemo}>
+        <span class="labels">
+          <span class="label">Demo books</span>
+          <span class="sub">Pride and Prejudice and The Tell-Tale Heart</span>
+        </span>
+        <span class="value">{addingDemo ? 'Adding…' : 'Add'}</span>
       </button>
     </div>
   </section>

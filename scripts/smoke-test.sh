@@ -16,7 +16,10 @@ for _ in $(seq 1 30); do
   sleep 2
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml smoke/ui.xml >/dev/null 2>&1 || true
-  if grep -q 'Search' smoke/ui.xml 2>/dev/null; then found=yes; break; fi
+  # The library is up and the demo books were added on first launch.
+  if grep -q 'Search' smoke/ui.xml 2>/dev/null && grep -q 'Pride and Prejudice' smoke/ui.xml 2>/dev/null; then
+    found=yes; break
+  fi
 done
 
 adb exec-out screencap -p > smoke/screen.png || true
@@ -29,6 +32,8 @@ if grep -q "FATAL EXCEPTION" smoke/logcat.txt; then
   echo "::error::Crash in logcat"; grep -A 20 "FATAL EXCEPTION" smoke/logcat.txt; exit 1
 fi
 if [[ -z "$found" ]]; then
-  echo "::error::Library screen did not render (no Search field in the UI dump)"; exit 1
+  echo "::error::Library did not render with the demo books"
+  grep -o 'text="[^"]*"\|content-desc="[^"]*"' smoke/ui.xml | grep -v '=""' | head -40 || true
+  exit 1
 fi
 echo "Smoke test passed"
