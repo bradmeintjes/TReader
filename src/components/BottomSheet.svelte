@@ -9,8 +9,20 @@
   onMount(() => nav.pushOverlay(() => onclose()))
 </script>
 
-<button class="scrim" aria-label="Close" onclick={onclose} transition:fade={{ duration: 150 }}></button>
-<div class="sheet" role="dialog" aria-label={label} transition:fly={{ y: 300, duration: 200 }}>
+<button
+  class="scrim"
+  aria-label="Close"
+  onclick={onclose}
+  transition:fade={{ duration: 150 }}
+  onoutrostart={(e) => (e.currentTarget.style.pointerEvents = 'none')}
+  onintrostart={(e) => (e.currentTarget.style.pointerEvents = '')}></button>
+<div
+  class="sheet"
+  role="dialog"
+  aria-label={label}
+  transition:fly={{ y: 300, duration: 200 }}
+  onoutrostart={(e) => (e.currentTarget.style.pointerEvents = 'none')}
+  onintrostart={(e) => (e.currentTarget.style.pointerEvents = '')}>
   <span class="handle" aria-hidden="true"></span>
   {@render children()}
 </div>

@@ -9,6 +9,8 @@
   import Settings from './screens/Settings.svelte'
   import Reader from './screens/Reader.svelte'
   import { reading } from './lib/reading.svelte'
+  import { downloads } from './lib/downloads.svelte'
+  import { initIncoming } from './lib/incoming'
   import Toast from './components/Toast.svelte'
   import { library } from './lib/library.svelte'
 
@@ -20,6 +22,8 @@
     void Promise.all([appSettings.load(), library.load(), reading.load()]).then(() => {
       ready = true
       void library.seedDemoBooksOnce()
+      void downloads.init()
+      void initIncoming()
     })
   })
 

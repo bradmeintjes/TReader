@@ -103,7 +103,10 @@ test('Android Back leaves the reader', async ({ page }) => {
 test('FB2 and CBZ open too', async ({ page }) => {
   await page.goto('/')
   const dir = new URL('./fixtures/', import.meta.url).pathname
-  await page.getByTestId('file-input').setInputFiles([dir + 'tiny-tale.fb2', dir + 'tiny-comic.cbz'])
+  await page.getByRole('button', { name: 'Add book' }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: /Choose files/ }).click()
+  await (await chooser).setFiles([dir + 'tiny-tale.fb2', dir + 'tiny-comic.cbz'])
   await expect(page.getByRole('status')).toContainText('Added 2 books.')
 
   await page.getByRole('button', { name: 'A Tiny Tale' }).click()

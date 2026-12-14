@@ -2,7 +2,7 @@
 // book imported again keeps its progress and bookmarks, even after removal.
 import { books, getSetting, setSetting, type BookRecord } from './db'
 import { bookFiles } from './files'
-import { detectFormat, sha256Hex, titleFromFileName } from './formats'
+import { detectFormat, looksLike, sha256Hex, titleFromFileName } from './formats'
 import { readMeta, type BookMeta } from './bookmeta'
 
 export type ImportResult =
@@ -19,6 +19,9 @@ const defaultDeps: LibraryDeps = { readMeta, files: bookFiles, now: () => Date.n
 
 export const DEMO_BOOKS = ['demo/pride-and-prejudice.epub', 'demo/tell-tale-heart.pdf']
 const DEMO_SEEDED = 'library.demoSeeded'
+
+const withTimeout = <T>(p: Promise<T>, ms: number) =>
+  Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timed out')), ms))])
 
 const recency = (b: BookRecord) => b.openedAt ?? b.addedAt
 
@@ -67,7 +70,7 @@ export class Library {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const format = detectFormat(file.name, bytes)
-      if (!format) return { status: 'unsupported', name: file.name }
+      if (!format || !looksLike(format, bytes)) return { status: 'unsupported', name: file.name }
       const id = await sha256Hex(bytes)
       const name = `${id}.${format}`
       const existing = await books.get(id)
@@ -82,7 +85,7 @@ export class Library {
       }
       let meta: BookMeta = { title: '', author: '' }
       try {
-        meta = await this.deps.readMeta(new File([bytes], file.name, { type: file.type }))
+        meta = await withTimeout(this.deps.readMeta(new File([bytes], file.name, { type: file.type })), 20_000)
       } catch (e) {
         console.warn('Could not read metadata', file.name, e)
       }

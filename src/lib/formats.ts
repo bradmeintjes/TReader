@@ -28,6 +28,22 @@ export function detectFormat(name: string, bytes: Uint8Array): BookFormat | null
   return null
 }
 
+/** Whether the bytes plausibly are a file of this format (stops renamed junk). */
+export function looksLike(format: BookFormat, bytes: Uint8Array): boolean {
+  switch (format) {
+    case 'epub':
+    case 'cbz':
+      return ascii(bytes, 0, 4) === 'PK\x03\x04'
+    case 'pdf':
+      return new TextDecoder().decode(bytes.subarray(0, 1024)).includes('%PDF-')
+    case 'mobi':
+    case 'azw3':
+      return ascii(bytes, 60, 8) === 'BOOKMOBI'
+    case 'fb2':
+      return /<FictionBook[\s>]/.test(new TextDecoder().decode(bytes.subarray(0, 4096)))
+  }
+}
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
