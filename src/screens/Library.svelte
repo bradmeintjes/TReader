@@ -33,8 +33,8 @@
   })
 
   function open(b: BookRecord) {
-    // The reader arrives in the next milestone; until then a tap shows the book menu.
-    menuFor = b.id
+    menuFor = null
+    nav.go({ name: 'reader', bookId: b.id })
   }
 
   function report(results: ImportResult[]) {
@@ -124,7 +124,7 @@
   onchange={onFiles} />
 
 {#if menuBook}
-  <BookMenu book={menuBook} onclose={() => (menuFor = null)} />
+  <BookMenu book={menuBook} onclose={() => (menuFor = null)} onopen={open} />
 {/if}
 
 <style>

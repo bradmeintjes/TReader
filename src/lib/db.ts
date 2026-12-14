@@ -33,7 +33,9 @@ export interface BookmarkRecord {
   id: string
   bookId: string
   position: string
+  /** Chapter title when the bookmark was made. */
   label: string
+  page?: number
   excerpt: string
   createdAt: number
 }
