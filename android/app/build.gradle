@@ -6,6 +6,7 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def libtorrent4jVersion = '2.1.0-39'
 
 android {
     namespace = "io.github.bradmeintjes.treader"
@@ -16,7 +17,7 @@ android {
         // CI passes -PversionCode=<run number> -PversionName=<x.y.z[-nightly.N]>.
         versionCode((project.findProperty('versionCode') ?: '1') as int)
         versionName(project.findProperty('versionName') ?: '0.0.0-dev')
-        // Capacitor has no native libs today, but keep any future ones arm64-only.
+        // Phones are arm64. Debug builds add x86_64 so the CI emulator can run them.
         ndk {
             abiFilters 'arm64-v8a'
         }
@@ -41,6 +42,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            ndk {
+                abiFilters 'arm64-v8a', 'x86_64'
+            }
+        }
         release {
             if (keystorePath) {
                 signingConfig signingConfigs.release
@@ -57,6 +63,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation "org.libtorrent4j:libtorrent4j:$libtorrent4jVersion"
+    implementation "org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent4jVersion"
+    debugImplementation "org.libtorrent4j:libtorrent4j-android-x86_64:$libtorrent4jVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

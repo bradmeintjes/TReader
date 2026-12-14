@@ -18,18 +18,54 @@ import java.util.concurrent.Future
  * the web layer imports finished files into the library and then calls remove().
  */
 @CapacitorPlugin(name = "Downloads")
-class DownloadsPlugin : Plugin() {
+class DownloadsPlugin : Plugin(), TorrentEngine.Listener {
     private val pool = Executors.newFixedThreadPool(2)
     private val running = ConcurrentHashMap<String, Future<*>>()
 
     private fun dir(id: String) = File(context.cacheDir, "downloads/$id")
 
+    override fun load() {
+        TorrentEngine.listener = this
+    }
+
+    // Torrent events share the same names and shapes as direct downloads.
+    private var lastNotify = 0L
+    override fun onProgress(id: String, title: String, received: Long, total: Long) {
+        emit("progress", JSObject().put("id", id).put("received", received).put("total", total).put("title", title))
+        val now = System.currentTimeMillis()
+        if (now - lastNotify > 1000) {
+            lastNotify = now
+            TorrentService.update(context)
+        }
+    }
+
+    override fun onDone(id: String, path: String, name: String) {
+        emit("done", JSObject().put("id", id).put("path", path).put("name", name))
+    }
+
+    override fun onError(id: String, message: String) {
+        emit("error", JSObject().put("id", id).put("message", message))
+    }
+
+    override fun onIdle() {
+        context.stopService(android.content.Intent(context, TorrentService::class.java))
+        context.getSystemService(android.app.NotificationManager::class.java)
+            .cancel(TorrentService.NOTIFICATION_ID)
+    }
+
     @PluginMethod
     fun start(call: PluginCall) {
         val id = call.getString("id") ?: return call.reject("id required")
         val url = call.getString("url") ?: return call.reject("url required")
-        running[id]?.cancel(true)
-        running[id] = pool.submit { run(id, url) }
+        if (url.startsWith("magnet:", ignoreCase = true)) {
+            val title = call.getString("title") ?: "Downloading"
+            askForNotifications()
+            TorrentEngine.start(context, id, url, title)
+            TorrentService.ensureRunning(context)
+        } else {
+            running[id]?.cancel(true)
+            running[id] = pool.submit { run(id, url) }
+        }
         call.resolve()
     }
 
@@ -37,6 +73,7 @@ class DownloadsPlugin : Plugin() {
     fun cancel(call: PluginCall) {
         val id = call.getString("id") ?: return call.reject("id required")
         running.remove(id)?.cancel(true)
+        TorrentEngine.cancel(id)
         dir(id).deleteRecursively()
         call.resolve()
     }
@@ -47,6 +84,19 @@ class DownloadsPlugin : Plugin() {
         val id = call.getString("id") ?: return call.reject("id required")
         dir(id).deleteRecursively()
         call.resolve()
+    }
+
+    /** The torrent progress notification needs this on Android 13+; ask once, the first time. */
+    private fun askForNotifications() {
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        val act = activity ?: return
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, permission) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        val prefs = context.getSharedPreferences("treader", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("askedNotifications", false)) return
+        prefs.edit().putBoolean("askedNotifications", true).apply()
+        act.runOnUiThread { androidx.core.app.ActivityCompat.requestPermissions(act, arrayOf(permission), 41) }
     }
 
     private fun emit(event: String, data: JSObject) = notifyListeners(event, data, true)
