@@ -1,17 +1,46 @@
 <script lang="ts">
-  import { Capacitor } from '@capacitor/core'
+  import { onMount } from 'svelte'
+  import { nav } from './lib/nav.svelte'
+  import { appSettings } from './lib/settings.svelte'
+  import { applyTheme } from './lib/theme'
+  import { onBackButton, setSystemBars, watchSystemDark } from './lib/platform'
+  import Library from './screens/Library.svelte'
+  import Downloads from './screens/Downloads.svelte'
+  import Settings from './screens/Settings.svelte'
 
-  const version = __APP_VERSION__
-  const platform = Capacitor.getPlatform()
+  let ready = $state(false)
+
+  onMount(() => {
+    watchSystemDark((d) => (appSettings.systemDark = d))
+    onBackButton(() => nav.back())
+    void appSettings.load().then(() => (ready = true))
+  })
+
+  $effect(() => {
+    const mode = appSettings.theme
+    applyTheme(mode)
+    void setSystemBars(mode)
+  })
 </script>
 
-<main>
-  <h1>TReader</h1>
-  <p class="sub">Placeholder build. The reader comes later.</p>
-  <dl>
-    <dt>Version</dt>
-    <dd>{version}</dd>
-    <dt>Platform</dt>
-    <dd>{platform}</dd>
-  </dl>
-</main>
+{#if ready}
+  <div class="app" data-screen={nav.current.name}>
+    {#if nav.current.name === 'library'}
+      <Library />
+    {:else if nav.current.name === 'downloads'}
+      <Downloads />
+    {:else if nav.current.name === 'settings'}
+      <Settings />
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .app {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+    background: var(--ui-bg);
+    color: var(--ui-text);
+  }
+</style>

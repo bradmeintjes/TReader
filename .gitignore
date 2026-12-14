@@ -27,3 +27,8 @@ dist-ssr
 *.jks
 *.keystore
 keystore.b64
+
+# Test output
+test-results
+playwright-report
+smoke
