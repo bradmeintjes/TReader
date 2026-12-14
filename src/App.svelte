@@ -7,13 +7,18 @@
   import Library from './screens/Library.svelte'
   import Downloads from './screens/Downloads.svelte'
   import Settings from './screens/Settings.svelte'
+  import Toast from './components/Toast.svelte'
+  import { library } from './lib/library.svelte'
 
   let ready = $state(false)
 
   onMount(() => {
     watchSystemDark((d) => (appSettings.systemDark = d))
     onBackButton(() => nav.back())
-    void appSettings.load().then(() => (ready = true))
+    void Promise.all([appSettings.load(), library.load()]).then(() => {
+      ready = true
+      void library.seedDemoBooksOnce()
+    })
   })
 
   $effect(() => {
@@ -33,6 +38,7 @@
       <Settings />
     {/if}
   </div>
+  <Toast />
 {/if}
 
 <style>

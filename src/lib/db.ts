@@ -13,8 +13,8 @@ export interface BookRecord {
   size: number
   /** File name in the book store. */
   file: string
-  /** Cover image as a data URL or blob store key, if any. */
-  cover?: string
+  /** Cover thumbnail (JPEG), if the book has one. */
+  cover?: Blob
   addedAt: number
   openedAt?: number
   /** 0..1 */
@@ -23,6 +23,10 @@ export interface BookRecord {
   /** EPUB CFI or "page:N" for PDF. */
   position?: string
   demo?: boolean
+  /** Removed from the library. The record stays so a re-import keeps progress and bookmarks. */
+  removedAt?: number
+  /** Human-readable place, e.g. "Chapter 3 · 10 of 304". */
+  where?: string
 }
 
 export interface BookmarkRecord {

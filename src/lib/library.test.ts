@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
+import { resetDbForTests } from './db'
+import { Library, type LibraryDeps } from './library.svelte'
+
+let stored: Map<string, Uint8Array>
+let clock: number
+let lib: Library
+
+const deps = (): LibraryDeps => ({
+  readMeta: async (f) => ({ title: f.name.startsWith('x') ? '' : 'Meta ' + f.name, author: 'Someone' }),
+  files: {
+    write: async (n, d) => void stored.set(n, d),
+    remove: async (n) => void stored.delete(n),
+    exists: async (n) => stored.has(n),
+  },
+  now: () => ++clock,
+})
+
+const pdf = (body: string, name = 'a.pdf') => new File([new TextEncoder().encode('%PDF-1.4 ' + body)], name)
+
+beforeEach(async () => {
+  await resetDbForTests()
+  globalThis.indexedDB = new IDBFactory()
+  stored = new Map()
+  clock = 0
+  lib = new Library(deps())
+  await lib.load()
+})
+
+describe('library import', () => {
+  it('adds a book with metadata and stores its file by hash', async () => {
+    const r = await lib.importFile(pdf('one'))
+    expect(r.status).toBe('added')
+    if (r.status !== 'added') return
+    expect(r.book.title).toBe('Meta a.pdf')
+    expect(r.book.format).toBe('pdf')
+    expect(stored.has(r.book.file)).toBe(true)
+    expect(lib.visible).toHaveLength(1)
+  })
+
+  it('falls back to the file name for the title', async () => {
+    const r = await lib.importFile(pdf('two', 'x_Some_Book.pdf'))
+    expect(r.status === 'added' && r.book.title).toBe('x Some Book')
+  })
+
+  it('rejects unsupported files', async () => {
+    const r = await lib.importFile(new File(['hello'], 'notes.txt'))
+    expect(r.status).toBe('unsupported')
+    expect(lib.visible).toHaveLength(0)
+  })
+
+  it('does not duplicate the same file', async () => {
+    await lib.importFile(pdf('same'))
+    const r = await lib.importFile(pdf('same', 'renamed.pdf'))
+    expect(r.status).toBe('duplicate')
+    expect(lib.visible).toHaveLength(1)
+  })
+
+  it('keeps progress when a removed book is imported again', async () => {
+    const r = await lib.importFile(pdf('keep'))
+    if (r.status !== 'added') throw new Error()
+    await lib.update(r.book.id, { progress: 0.4, position: 'page:7' })
+    await lib.remove(r.book.id)
+    expect(lib.visible).toHaveLength(0)
+    expect(stored.size).toBe(0)
+
+    const again = await lib.importFile(pdf('keep'))
+    expect(again.status).toBe('restored')
+    expect(lib.visible).toHaveLength(1)
+    expect(lib.visible[0].progress).toBe(0.4)
+    expect(lib.visible[0].position).toBe('page:7')
+  })
+
+  it('marks finished and unfinished', async () => {
+    const r = await lib.importFile(pdf('fin'))
+    if (r.status !== 'added') throw new Error()
+    await lib.setFinished(r.book.id, true)
+    expect(lib.get(r.book.id)?.progress).toBe(1)
+    await lib.setFinished(r.book.id, false)
+    expect(lib.get(r.book.id)?.finished).toBe(false)
+  })
+
+  it('picks the most recently opened unfinished book to continue', async () => {
+    const a = await lib.importFile(pdf('a'))
+    const b = await lib.importFile(pdf('b'))
+    if (a.status !== 'added' || b.status !== 'added') throw new Error()
+    expect(lib.current).toBeUndefined()
+    await lib.update(a.book.id, { openedAt: 100 })
+    await lib.update(b.book.id, { openedAt: 200 })
+    expect(lib.current?.id).toBe(b.book.id)
+    await lib.setFinished(b.book.id, true)
+    expect(lib.current?.id).toBe(a.book.id)
+    expect(lib.visible[0].id).toBe(b.book.id)
+  })
+
+  it('survives a reload from the database', async () => {
+    await lib.importFile(pdf('persist'))
+    const again = new Library(deps())
+    await again.load()
+    expect(again.visible).toHaveLength(1)
+  })
+})
