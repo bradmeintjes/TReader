@@ -4,16 +4,17 @@
   import Cover from '../components/Cover.svelte'
   import Icon from '../components/Icon.svelte'
   import type { BookFormat, BookRecord } from '../lib/db'
-  import { library, type ImportResult } from '../lib/library.svelte'
+  import AddSheet from '../components/AddSheet.svelte'
+  import { downloads } from '../lib/downloads.svelte'
+  import { library } from '../lib/library.svelte'
   import { nav } from '../lib/nav.svelte'
-  import { toast } from '../lib/toast.svelte'
+  import { chooseFiles } from '../lib/picker'
 
   let query = $state('')
   let filter = $state<BookFormat | 'all'>('all')
   let menuFor = $state<string | null>(null)
-  let fileInput: HTMLInputElement
-  // Downloads needing attention (failed items). Wired up in the downloads milestone.
-  let attention = $state(0)
+  let adding = $state(false)
+  let attention = $derived(downloads.attention)
 
   let shelf = $derived(library.visible)
   let formats = $derived([...new Set(shelf.map((b) => b.format))].sort())
@@ -37,24 +38,6 @@
     nav.go({ name: 'reader', bookId: b.id })
   }
 
-  function report(results: ImportResult[]) {
-    const added = results.filter((r) => r.status === 'added' || r.status === 'restored').length
-    const dupes = results.filter((r) => r.status === 'duplicate').length
-    const bad = results.filter((r) => r.status === 'unsupported' || r.status === 'failed')
-    const parts: string[] = []
-    if (added) parts.push(added === 1 ? 'Added 1 book.' : `Added ${added} books.`)
-    if (dupes) parts.push(dupes === 1 ? 'Already in your library.' : `${dupes} already in your library.`)
-    if (bad.length === 1) parts.push(`Can't open ${'name' in bad[0] ? bad[0].name : 'that file'}.`)
-    else if (bad.length > 1) parts.push(`Can't open ${bad.length} files.`)
-    if (parts.length) toast.show(parts.join(' '))
-  }
-
-  async function onFiles(e: Event) {
-    const input = e.currentTarget as HTMLInputElement
-    const files = [...(input.files ?? [])]
-    input.value = ''
-    if (files.length) report(await library.importFiles(files))
-  }
 </script>
 
 <div class="screen library">
@@ -109,19 +92,23 @@
   {/if}
 </div>
 
-<button class="add" onclick={() => fileInput.click()} disabled={library.busy > 0}>
+<button class="add" onclick={() => (adding = true)} disabled={library.busy > 0}>
   <Icon name="plus" size={22} stroke={2.6} />
   {library.busy > 0 ? 'Adding…' : 'Add book'}
 </button>
-<input
-  bind:this={fileInput}
-  class="sr-only"
-  type="file"
-  multiple
-  tabindex="-1"
-  aria-hidden="true"
-  data-testid="file-input"
-  onchange={onFiles} />
+
+{#if adding}
+  <AddSheet
+    onclose={() => (adding = false)}
+    onchoosefiles={() => {
+      adding = false
+      void chooseFiles()
+    }}
+    ondownload={() => {
+      adding = false
+      nav.go({ name: 'downloads' })
+    }} />
+{/if}
 
 {#if menuBook}
   <BookMenu book={menuBook} onclose={() => (menuFor = null)} onopen={open} />

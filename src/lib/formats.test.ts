@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectFormat, formatFromName, formatSize, sha256Hex, titleFromFileName } from './formats'
+import { detectFormat, formatFromName, formatSize, looksLike, sha256Hex, titleFromFileName } from './formats'
 
 const enc = (s: string) => new TextEncoder().encode(s)
 
@@ -23,6 +23,14 @@ describe('formats', () => {
     expect(detectFormat('download', mobi)).toBe('mobi')
     expect(detectFormat('download', enc('<?xml version="1.0"?><FictionBook xmlns="x">'))).toBe('fb2')
     expect(detectFormat('download', enc('hello'))).toBeNull()
+  })
+
+  it('checks file contents against the format', () => {
+    expect(looksLike('epub', enc('not a book'))).toBe(false)
+    expect(looksLike('epub', enc('PK\x03\x04rest'))).toBe(true)
+    expect(looksLike('pdf', enc('junk%PDF-1.4'))).toBe(true)
+    expect(looksLike('fb2', enc('<FictionBook>'))).toBe(true)
+    expect(looksLike('mobi', enc('x'.repeat(80)))).toBe(false)
   })
 
   it('formats sizes', () => {

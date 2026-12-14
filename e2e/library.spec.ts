@@ -67,15 +67,22 @@ test('remove a book, then add the demo books back from Settings', async ({ page 
   await expect(grid(page).getByRole('button')).toHaveCount(2)
 })
 
+async function choose(page: Page, files: string[]) {
+  await page.getByRole('button', { name: 'Add book' }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: /Choose files/ }).click()
+  await (await chooser).setFiles(files)
+}
+
 test('import a book file and reject an unsupported one', async ({ page }) => {
-  await page.getByTestId('file-input').setInputFiles([fixture('tiny-tale.fb2'), fixture('notes.txt')])
+  await choose(page, [fixture('tiny-tale.fb2'), fixture('notes.txt')])
   await expect(page.getByRole('status')).toContainText('Added 1 book.')
   await expect(page.getByRole('status')).toContainText("Can't open notes.txt.")
   const tale = page.getByRole('button', { name: 'A Tiny Tale' })
   await expect(tale).toBeVisible()
   await expect(page.getByRole('button', { name: 'FB2', exact: true })).toBeVisible()
 
-  await page.getByTestId('file-input').setInputFiles(fixture('tiny-tale.fb2'))
+  await choose(page, [fixture('tiny-tale.fb2')])
   await expect(page.getByRole('status')).toContainText('Already in your library.')
   await expect(grid(page).getByRole('button')).toHaveCount(3)
 })
