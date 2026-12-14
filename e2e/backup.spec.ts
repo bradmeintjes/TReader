@@ -58,6 +58,8 @@ test('keep sharing is off until switched on, and survives a reload', async ({ pa
   await expect(share).toHaveAttribute('aria-checked', 'false')
   await share.click()
   await expect(share).toHaveAttribute('aria-checked', 'true')
+  // Let the setting reach IndexedDB before reloading.
+  await expect.poll(() => savedSetting(page, 'downloads.keepSharing')).toBe(true)
   await page.reload()
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(page.getByRole('switch', { name: /Keep sharing after download/ })).toHaveAttribute('aria-checked', 'true')
@@ -69,3 +71,22 @@ test('book folder shows app storage, and folders need the Android app', async ({
   await page.getByRole('button', { name: /Book folder/ }).click()
   await expect(page.getByRole('status')).toHaveText('Book folders need the Android app.')
 })
+
+function savedSetting(page: Page, key: string): Promise<unknown> {
+  return page.evaluate(
+    (k) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('treader')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const get = open.result.transaction('settings').objectStore('settings').get(k)
+          get.onsuccess = () => {
+            open.result.close()
+            resolve(get.result)
+          }
+          get.onerror = () => reject(get.error)
+        }
+      }),
+    key,
+  )
+}
