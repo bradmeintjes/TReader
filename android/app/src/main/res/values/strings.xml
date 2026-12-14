@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TReader</string>
+    <string name="title_activity_main">TReader</string>
+    <string name="package_name">io.github.bradmeintjes.treader</string>
+    <string name="custom_url_scheme">io.github.bradmeintjes.treader</string>
+</resources>
