@@ -1,5 +1,10 @@
 {
   "appId": "io.github.bradmeintjes.treader",
   "appName": "TReader",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css"
+    }
+  }
 }

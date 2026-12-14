@@ -1,5 +1,7 @@
 name: Android APK
 
+# Every run: type check, Vitest, Playwright UI tests, Kotlin unit tests, then an
+# emulator smoke test of the built APK. Any failure stops the release.
 # - Pull requests: build a debug APK to prove the pipeline compiles (no secrets needed).
 # - Push to main: signed release APK published as a rolling "nightly" pre-release.
 # - Tag vX.Y.Z: signed release APK published as a normal GitHub Release.
@@ -20,7 +22,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  web-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+      - name: Unit tests (Vitest)
+        run: npm test
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: UI tests (Playwright)
+        run: npx playwright test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+
   build:
+    needs: web-tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -76,6 +103,10 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Kotlin unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
       - name: Build debug APK (pull requests)
         if: steps.ver.outputs.kind == 'pr'
         working-directory: android
@@ -121,6 +152,28 @@ jobs:
         with:
           name: ${{ steps.apk.outputs.file }}
           path: ${{ steps.apk.outputs.file }}
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: ./scripts/smoke-test.sh "${{ steps.apk.outputs.file }}"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-test-${{ steps.ver.outputs.name }}
+          path: smoke/
+          if-no-files-found: ignore
 
       - name: Publish GitHub Release
         if: steps.ver.outputs.kind != 'pr'
