@@ -17,8 +17,9 @@ export interface ReadingSettings {
   leading: number
   /** 0..2: Narrow, Normal, Wide */
   margin: number
-  /** 30..100 */
-  brightness: number
+  /** 0..100, or null to follow the system brightness. */
+  brightness: number | null
+  volumeKeys: boolean
   mode: 'paged' | 'scroll'
   animate: boolean
   pdfZoom: 'fit-page' | 'fit-width'
@@ -34,7 +35,8 @@ export const DEFAULT_READING: ReadingSettings = {
   followDark: true,
   leading: 1,
   margin: 1,
-  brightness: 100,
+  brightness: null,
+  volumeKeys: true,
   mode: 'paged',
   animate: true,
   pdfZoom: 'fit-page',

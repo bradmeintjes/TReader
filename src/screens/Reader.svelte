@@ -2,6 +2,9 @@
   import { onDestroy, onMount } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import Tracker from '../components/Tracker.svelte'
+  import ReadingSheet from '../components/ReadingSheet.svelte'
+  import SearchSheet from '../components/SearchSheet.svelte'
+  import { controls } from '../lib/controls'
   import { bookmarks as marksDb, type BookmarkRecord } from '../lib/db'
   import { library } from '../lib/library.svelte'
   import { nav } from '../lib/nav.svelte'
@@ -16,6 +19,8 @@
   const session = new ReaderSession()
   let host: HTMLDivElement
   let tracker = $state(false)
+  let sheet = $state<'aa' | 'search' | null>(null)
+  let stopVolume: (() => void) | null = null
   let marks = $state<BookmarkRecord[]>([])
   let book = $derived(library.get(bookId))
   let colors = $derived(pageColors(reading.s, appSettings.theme === 'dark'))
@@ -57,7 +62,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (tracker) return
+    if (tracker || sheet) return
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') void session.prev()
     else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') void session.next()
   }
@@ -118,6 +123,11 @@
     void session.open(host, $state.snapshot(book) as typeof book)
     document.addEventListener('visibilitychange', onHidden)
     window.addEventListener('keydown', onKey)
+    void controls.setKeepAwake(true)
+    void controls.onVolumeKey((dir) => {
+      if (tracker || sheet) return
+      void (dir === 'next' ? session.next() : session.prev())
+    }).then((stop) => (stopVolume = stop))
   })
 
   onDestroy(() => {
@@ -126,6 +136,10 @@
     window.removeEventListener('keydown', onKey)
     session.destroy()
     void setSystemBars(appSettings.theme)
+    stopVolume?.()
+    void controls.setVolumeKeys(false)
+    void controls.setKeepAwake(false)
+    void controls.setBrightness(null)
   })
 
   // Book styles and renderer options follow the reading settings.
@@ -146,6 +160,21 @@
   $effect(() => {
     void setSystemBars(colors.dark ? 'dark' : 'light')
   })
+
+  $effect(() => {
+    const b = reading.s.brightness
+    void controls.setBrightness(b === null ? null : b / 100)
+  })
+
+  $effect(() => {
+    void controls.setVolumeKeys(reading.s.volumeKeys)
+  })
+
+  // In the browser there is no real brightness, so dim with an overlay.
+  let dim = $derived(
+    controls.native || reading.s.brightness === null ? 0 : ((100 - reading.s.brightness) / 100) * 0.75,
+  )
+  let invert = $derived(session.fixed && reading.s.pdfInvert && appSettings.theme === 'dark')
 </script>
 
 <div
@@ -161,6 +190,20 @@
     </button>
     <div class="actions">
       <button
+        class="icon aa"
+        aria-label="Themes and settings"
+        onclick={() => (sheet = 'aa')}
+        disabled={session.loading || !!session.error}>Aa</button>
+      {#if !session.fixed}
+        <button
+          class="icon"
+          aria-label="Search in book"
+          onclick={() => (sheet = 'search')}
+          disabled={session.loading || !!session.error}>
+          <Icon name="search" size={20} stroke={1.8} />
+        </button>
+      {/if}
+      <button
         class="icon"
         aria-label="Bookmark this page"
         aria-pressed={marked}
@@ -172,7 +215,7 @@
   </div>
 
   <div class="page" class:fixed={session.fixed}>
-    <div class="host" bind:this={host}></div>
+    <div class="host" class:invert bind:this={host}></div>
     {#if session.error}
       <p class="msg">{session.error}</p>
     {:else if session.loading}
@@ -193,6 +236,23 @@
     </span>
   </button>
 </div>
+
+{#if dim > 0}<div class="dim" style:opacity={dim}></div>{/if}
+
+{#if sheet === 'aa'}
+  <ReadingSheet pdf={session.fixed} onclose={() => (sheet = null)} />
+{:else if sheet === 'search'}
+  <SearchSheet
+    {session}
+    onclose={() => {
+      session.clearSearch()
+      sheet = null
+    }}
+    ongo={(cfi) => {
+      sheet = null
+      void session.goTo(cfi)
+    }} />
+{/if}
 
 {#if tracker}
   <Tracker {session} {marks} onclose={() => (tracker = false)} ongo={go} onremovemark={removeMark} />
@@ -241,6 +301,20 @@
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+  .aa {
+    font-family: var(--font-book);
+    font-size: 18px;
+  }
+  .invert {
+    filter: invert(1) hue-rotate(180deg);
+  }
+  .dim {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    pointer-events: none;
+    z-index: 30;
   }
   .icon:disabled {
     opacity: 0.4;

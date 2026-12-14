@@ -51,6 +51,16 @@ export interface FoliateView extends HTMLElement {
   next(): Promise<void>
   prev(): Promise<void>
   close(): void
+  search(opts: { query: string }): AsyncGenerator<unknown>
+  clearSearch(): void
+}
+
+export interface SearchHit {
+  cfi: string
+  chapter: string
+  pre: string
+  match: string
+  post: string
 }
 
 export interface Place {
@@ -208,6 +218,32 @@ export class ReaderSession {
     if (!this.view) return
     if (this.fixed) await this.view.goTo(c.index)
     else await this.view.goTo(c.href)
+  }
+
+  private searchRun = 0
+
+  /** Search the whole book, reporting hits as they are found. Returns false if superseded. */
+  async search(query: string, onHits: (hits: SearchHit[]) => void, max = 200): Promise<boolean> {
+    const run = ++this.searchRun
+    this.view?.clearSearch()
+    if (!this.view || !query.trim()) return true
+    let count = 0
+    for await (const r of this.view.search({ query })) {
+      if (run !== this.searchRun) return false
+      if (r === 'done') break
+      const res = r as { label?: string; subitems?: { cfi: string; excerpt: { pre: string; match: string; post: string } }[] }
+      if (!res.subitems) continue
+      const hits = res.subitems.map((x) => ({ cfi: x.cfi, chapter: res.label ?? '', ...x.excerpt }))
+      count += hits.length
+      onHits(hits)
+      if (count >= max) break
+    }
+    return run === this.searchRun
+  }
+
+  clearSearch() {
+    this.searchRun++
+    this.view?.clearSearch()
   }
 
   destroy() {
