@@ -1,9 +1,9 @@
-// Backup and restore: one zip with backup.json (book records, progress, bookmarks and
-// settings) plus books/<file> for every book on the shelf. On Android the zip is written
+// Backup and restore: one zip with backup.json (book records, progress, bookmarks,
+// highlights and settings) plus books/<file> for every book on the shelf. On Android the zip is written
 // and read natively (see BookStorePlugin.kt) so big libraries never cross the bridge;
 // the web build (and the UI tests) zip in memory with fflate.
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { db, type BookmarkRecord, type BookRecord } from './db'
+import { db, type BookmarkRecord, type BookRecord, type HighlightRecord } from './db'
 import { base64ToBytes, bytesToBase64 } from './files'
 
 export const BACKUP_VERSION = 1
@@ -21,6 +21,8 @@ export interface BackupManifest {
   createdAt: number
   books: BackupBook[]
   bookmarks: BookmarkRecord[]
+  /** Added after the first release; older backups have none. */
+  highlights?: HighlightRecord[]
   settings: Record<string, unknown>
 }
 
@@ -28,6 +30,7 @@ export interface RestoreSummary {
   added: number
   updated: number
   bookmarks: number
+  highlights: number
 }
 
 async function blobToBase64(b: Blob): Promise<string | undefined> {
@@ -47,12 +50,13 @@ export async function buildManifest(now = Date.now()): Promise<BackupManifest> {
     books.push(encoded ? { ...rest, cover: encoded } : rest)
   }
   const marks = (await d.getAll('bookmarks')).filter((m) => ids.has(m.bookId))
+  const marked = (await d.getAll('highlights')).filter((h) => ids.has(h.bookId))
   const settings: Record<string, unknown> = {}
   const keys = await d.getAllKeys('settings')
   for (const k of keys) {
     if (typeof k === 'string' && !LOCAL_SETTINGS.has(k)) settings[k] = await d.get('settings', k)
   }
-  return { app: 'TReader', version: BACKUP_VERSION, createdAt: now, books, bookmarks: marks, settings }
+  return { app: 'TReader', version: BACKUP_VERSION, createdAt: now, books, bookmarks: marks, highlights: marked, settings }
 }
 
 export function parseManifest(text: string): BackupManifest {
@@ -64,7 +68,7 @@ export function parseManifest(text: string): BackupManifest {
   }
   if (m?.app !== 'TReader' || !Array.isArray(m.books)) throw new Error('This is not a TReader backup.')
   if (m.version > BACKUP_VERSION) throw new Error('This backup is from a newer TReader. Update the app first.')
-  return { ...m, bookmarks: m.bookmarks ?? [], settings: m.settings ?? {} }
+  return { ...m, bookmarks: m.bookmarks ?? [], highlights: m.highlights ?? [], settings: m.settings ?? {} }
 }
 
 /**
@@ -78,7 +82,7 @@ export async function applyManifest(
   hasFile: (name: string) => Promise<boolean>,
 ): Promise<RestoreSummary> {
   const d = await db()
-  const summary: RestoreSummary = { added: 0, updated: 0, bookmarks: 0 }
+  const summary: RestoreSummary = { added: 0, updated: 0, bookmarks: 0, highlights: 0 }
   const restored = new Set<string>()
   for (const { cover, ...b } of m.books) {
     if (!(await hasFile(b.file))) continue
@@ -99,6 +103,14 @@ export async function applyManifest(
     if (!restored.has(mark.bookId) || (await d.get('bookmarks', mark.id))) continue
     await d.put('bookmarks', mark)
     summary.bookmarks++
+  }
+  for (const h of m.highlights ?? []) {
+    if (!restored.has(h.bookId)) continue
+    const here = await d.get('highlights', h.id)
+    // A highlight on both keeps this device's copy (its note may be newer).
+    if (here) continue
+    await d.put('highlights', h)
+    summary.highlights++
   }
   for (const [k, v] of Object.entries(m.settings)) {
     if (!LOCAL_SETTINGS.has(k)) await d.put('settings', v, k)

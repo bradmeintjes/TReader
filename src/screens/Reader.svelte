@@ -1,11 +1,20 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import Tracker from '../components/Tracker.svelte'
   import ReadingSheet from '../components/ReadingSheet.svelte'
   import SearchSheet from '../components/SearchSheet.svelte'
+  import HighlightToolbar from '../components/HighlightToolbar.svelte'
+  import NoteSheet from '../components/NoteSheet.svelte'
   import { controls } from '../lib/controls'
-  import { bookmarks as marksDb, type BookmarkRecord } from '../lib/db'
+  import {
+    bookmarks as marksDb,
+    highlights as highlightsDb,
+    type BookmarkRecord,
+    type HighlightColor,
+    type HighlightRecord,
+  } from '../lib/db'
+  import { toast } from '../lib/toast.svelte'
   import { library } from '../lib/library.svelte'
   import { nav } from '../lib/nav.svelte'
   import { setSystemBars } from '../lib/platform'
@@ -25,6 +34,12 @@
   let book = $derived(library.get(bookId))
   let colors = $derived(pageColors(reading.s, appSettings.theme === 'dark'))
   let marked = $derived(marks.some((m) => m.page === session.page))
+  let highlights = $state<HighlightRecord[]>([])
+  /** Selected text in the book, while the highlight toolbar shows. */
+  let selected = $state<{ cfi: string; text: string; rect: DOMRect } | null>(null)
+  /** The highlight whose note sheet is open (a draft until saved). */
+  let editing = $state<{ h: HighlightRecord; saved: boolean } | null>(null)
+  let selectedColor = $derived(highlights.find((h) => h.cfi === selected?.cfi)?.color)
 
   // Save the place shortly after each page turn, and right away when the app is hidden.
   let pending: Place | null = null
@@ -52,17 +67,117 @@
   }
 
   /** Taps: left third goes back a page, the rest goes forward. */
+  let selectedAtDown = false
   function onDocClick(e: MouseEvent, doc: Document) {
     if (e.defaultPrevented || (e.target as Element | null)?.closest?.('a[href]')) return
-    if (doc.getSelection()?.type === 'Range') return
+    // A tap that clears a selection (or the highlight toolbar) only does that.
+    if (doc.getSelection()?.type === 'Range' || selectedAtDown) {
+      selectedAtDown = false
+      endSelection()
+      return
+    }
     const frame = doc.defaultView?.frameElement as HTMLElement | null
     const x = e.clientX + (frame?.getBoundingClientRect().left ?? 0)
-    if (x < window.innerWidth / 3) void session.prev()
-    else void session.next()
+    const tapAt = Date.now()
+    // foliate-js reports a tap on a highlight just after this handler: that tap opens the
+    // note instead of turning the page.
+    setTimeout(() => {
+      if (session.annotationTapAt >= tapAt) return
+      if (x < window.innerWidth / 3) void session.prev()
+      else void session.next()
+    })
   }
 
+  // The highlight toolbar follows the selection, once it has settled.
+  let selTimer: ReturnType<typeof setTimeout> | undefined
+  function onSelectionChange() {
+    clearTimeout(selTimer)
+    selTimer = setTimeout(() => {
+      if (editing) return
+      selected = session.selection()
+    }, 250)
+  }
+
+  async function loadHighlights() {
+    highlights = await highlightsDb.forBook(bookId)
+    session.setHighlights(highlights)
+  }
+
+  async function putHighlight(h: HighlightRecord) {
+    await highlightsDb.put($state.snapshot(h) as HighlightRecord)
+    await loadHighlights()
+  }
+
+  function draftFor(sel: { cfi: string; text: string }, color: HighlightColor): HighlightRecord {
+    return {
+      id: crypto.randomUUID(),
+      bookId,
+      cfi: sel.cfi,
+      text: sel.text,
+      color,
+      chapter: session.chapterLabel,
+      page: session.page,
+      createdAt: Date.now(),
+    }
+  }
+
+  function endSelection() {
+    clearTimeout(selTimer)
+    selected = null
+    session.clearSelection()
+  }
+
+  async function highlightSelection(color: HighlightColor) {
+    if (!selected) return
+    const existing = highlights.find((h) => h.cfi === selected!.cfi)
+    const h = existing ? { ...existing, color } : draftFor(selected, color)
+    endSelection()
+    await putHighlight(h)
+  }
+
+  function noteForSelection() {
+    if (!selected) return
+    const existing = highlights.find((h) => h.cfi === selected!.cfi)
+    editing = existing ? { h: existing, saved: true } : { h: draftFor(selected, 'yellow'), saved: false }
+    endSelection()
+  }
+
+  async function copySelection() {
+    if (!selected) return
+    const text = selected.text
+    endSelection()
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.show('Copied.')
+    } catch {
+      toast.show("Couldn't copy.")
+    }
+  }
+
+  async function saveNote(note: string, color: HighlightColor) {
+    if (!editing) return
+    const h = { ...editing.h, note: note || undefined, color }
+    editing = null
+    await putHighlight(h)
+  }
+
+  async function deleteHighlight() {
+    if (!editing) return
+    const id = editing.h.id
+    editing = null
+    await highlightsDb.remove(id)
+    await loadHighlights()
+  }
+
+  session.onAnnotationTap((cfi) => {
+    const h = highlights.find((x) => x.cfi === cfi)
+    if (!h || tracker || sheet) return
+    endSelection()
+    editing = { h, saved: true }
+  })
+
   function onKey(e: KeyboardEvent) {
-    if (tracker || sheet) return
+    if (tracker || sheet || editing) return
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') void session.prev()
     else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') void session.next()
   }
@@ -106,7 +221,14 @@
     await loadMarks()
   }
 
-  session.onRelocate(save)
+  // Relocation can happen inside an effect (a style change re-lays the page), so reading
+  // `selected` here must not make that effect depend on it.
+  session.onRelocate((p) => {
+    save(p)
+    untrack(() => {
+      if (selected) selected = session.selection()
+    })
+  })
   /**
    * foliate-js snaps to the nearest page on every touchend, animated. On a tap that runs
    * alongside our own page turn and the two fight (the page flickers, then lands back where
@@ -165,7 +287,9 @@
     // Swipes are page turns, never overscroll or history gestures.
     doc.documentElement.style.overscrollBehavior = 'none'
     if (doc.defaultView) guardTaps(doc.defaultView)
+    doc.addEventListener('pointerdown', () => (selectedAtDown = !!selected))
     doc.addEventListener('click', (e) => onDocClick(e, doc))
+    doc.addEventListener('selectionchange', onSelectionChange)
     doc.addEventListener('keydown', onKey)
   })
 
@@ -177,12 +301,13 @@
     }
     void library.update(bookId, { openedAt: Date.now() })
     void loadMarks()
+    void loadHighlights()
     void session.open(host, $state.snapshot(book) as typeof book)
     document.addEventListener('visibilitychange', onHidden)
     window.addEventListener('keydown', onKey)
     void controls.setKeepAwake(true)
     void controls.onVolumeKey((dir) => {
-      if (tracker || sheet) return
+      if (tracker || sheet || editing) return
       void (dir === 'next' ? session.next() : session.prev())
     }).then((stop) => (stopVolume = stop))
   })
@@ -197,12 +322,23 @@
     void controls.setVolumeKeys(false)
     void controls.setKeepAwake(false)
     void controls.setBrightness(null)
+    void controls.setTextMenu(true)
+    clearTimeout(selTimer)
+  })
+
+  // Selected book text gets the highlight toolbar, not Android's menu. Sheets with text
+  // fields (a note) keep Android's menu for paste.
+  $effect(() => {
+    void controls.setTextMenu(session.fixed || session.loading || !!editing || !!sheet)
   })
 
   // Book styles and renderer options follow the reading settings.
   $effect(() => {
     if (session.loading) return
     session.setStyles(bookCss(reading.s, colors))
+    // Highlights tint the text on light pages; on dark pages they sit over it, softer.
+    session.view?.style.setProperty('--hl-blend', colors.dark ? 'normal' : 'multiply')
+    session.view?.style.setProperty('--hl-opacity', colors.dark ? '.3' : '.4')
     session.setRendererAttr('animated', reading.s.animate ? '' : null)
     if (session.fixed) session.setRendererAttr('zoom', reading.s.pdfZoom)
     else {
@@ -311,8 +447,30 @@
     }} />
 {/if}
 
+{#if selected && !tracker && !sheet && !editing}
+  <HighlightToolbar
+    rect={selected.rect}
+    current={selectedColor}
+    oncolor={highlightSelection}
+    onnote={noteForSelection}
+    oncopy={copySelection} />
+{/if}
+
+{#if editing}
+  {#key editing.h.id}
+    <NoteSheet
+      text={editing.h.text}
+      note={editing.h.note}
+      color={editing.h.color}
+      saved={editing.saved}
+      onsave={saveNote}
+      ondelete={deleteHighlight}
+      onclose={() => (editing = null)} />
+  {/key}
+{/if}
+
 {#if tracker}
-  <Tracker {session} {marks} onclose={() => (tracker = false)} ongo={go} onremovemark={removeMark} />
+  <Tracker {session} {marks} {highlights} onclose={() => (tracker = false)} ongo={go} onremovemark={removeMark} />
 {/if}
 
 <style>
