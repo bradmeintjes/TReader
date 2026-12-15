@@ -9,6 +9,7 @@
   import { lastBackupLabel } from '../lib/backup'
   import { isNative } from '../lib/platform'
   import { restoreMessage, storage } from '../lib/storage.svelte'
+  import { DOWNLOAD_MB, dictionary } from '../lib/dictionary/dictionary.svelte'
   import { PALETTES, PALETTE_IDS, PALETTE_LABELS, type PaletteId } from '../lib/theme'
 
   const pickPalette = (id: PaletteId) => {
@@ -17,6 +18,25 @@
   }
 
   let folderSheet = $state(false)
+  let dictSheet = $state(false)
+
+  function dictionaryRow() {
+    if (dictionary.state === 'ready') dictSheet = true
+    else if (dictionary.state === 'none') void dictionary.install().then(() => {
+      if (dictionary.error) toast.show(dictionary.error)
+      else if (dictionary.state === 'ready') toast.show('Dictionary ready.')
+    })
+  }
+
+  const dictValue = $derived(
+    dictionary.state === 'ready'
+      ? `${Math.round(dictionary.bytes / 1_000_000)} MB`
+      : dictionary.state === 'downloading'
+        ? `${Math.round(dictionary.progress * 100)}%`
+        : dictionary.state === 'none'
+          ? 'Download'
+          : '',
+  )
   let paletteSheet = $state(false)
 
   async function attempt(work: () => Promise<void>) {
@@ -71,6 +91,7 @@
   let info = $state<AppInfo | null>(null)
   onMount(() => {
     void appInfo().then((i) => (info = i))
+    void dictionary.refresh()
   })
 </script>
 
@@ -120,6 +141,15 @@
           <span class="sub" data-testid="last-backup">{lastBackupLabel(storage.lastBackupAt)}</span>
         </span>
         <span class="value">{storage.busy === 'restore' ? 'Restoring…' : 'Import'}</span>
+      </button>
+      <button class="row divided" onclick={dictionaryRow} disabled={dictionary.state === 'downloading'}>
+        <span class="labels">
+          <span class="label">Dictionary</span>
+          <span class="sub">
+            {dictionary.state === 'ready' ? 'For Look up, works offline' : `For Look up, about ${DOWNLOAD_MB} MB once`}
+          </span>
+        </span>
+        <span class="value" data-testid="dictionary-value">{dictValue}</span>
       </button>
       <button class="row divided" onclick={addDemo} disabled={addingDemo}>
         <span class="labels">
@@ -184,7 +214,21 @@
   </BottomSheet>
 {/if}
 
+{#if dictSheet}
+  <BottomSheet label="Dictionary options" onclose={() => (dictSheet = false)}>
+    <button
+      class="item danger"
+      onclick={() => {
+        dictSheet = false
+        void dictionary.remove().then(() => toast.show('Dictionary removed.'))
+      }}>Remove dictionary</button>
+  </BottomSheet>
+{/if}
+
 <style>
+  .item.danger {
+    color: var(--ui-err);
+  }
   .palette {
     display: flex;
     align-items: center;

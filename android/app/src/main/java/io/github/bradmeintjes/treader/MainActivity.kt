@@ -20,6 +20,7 @@ class MainActivity : BridgeActivity() {
         registerPlugin(DownloadsPlugin::class.java)
         registerPlugin(IncomingPlugin::class.java)
         registerPlugin(BookStorePlugin::class.java)
+        registerPlugin(DictionaryPlugin::class.java)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) incoming()?.handle(intent)
