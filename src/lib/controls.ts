@@ -4,6 +4,7 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { isNative } from './platform'
 
 interface ReaderControlsPlugin {
+  appReady(): Promise<void>
   setBrightness(o: { brightness: number }): Promise<void>
   setKeepAwake(o: { on: boolean }): Promise<void>
   setVolumeKeys(o: { enabled: boolean }): Promise<void>
@@ -17,6 +18,10 @@ const plugin = registerPlugin<ReaderControlsPlugin>('ReaderControls')
 
 export const controls = {
   native: isNative,
+  /** The first screen has drawn: Android can drop the splash screen. */
+  async appReady() {
+    if (isNative) await plugin.appReady()
+  },
   /** 0..1, or null to follow the system. */
   async setBrightness(v: number | null) {
     if (isNative) await plugin.setBrightness({ brightness: v ?? -1 })

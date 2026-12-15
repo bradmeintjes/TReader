@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { controls } from './lib/controls'
   import { nav } from './lib/nav.svelte'
   import { appSettings } from './lib/settings.svelte'
   import { applyTheme } from './lib/theme'
@@ -25,6 +26,8 @@
     onBackButton(() => nav.back())
     void Promise.all([appSettings.load(), library.load(), reading.load(), storage.load()]).then(() => {
       ready = true
+      // Let the splash screen go once the first screen has painted.
+      requestAnimationFrame(() => requestAnimationFrame(() => void controls.appReady()))
       void library.seedDemoBooksOnce()
       void downloads.init()
       void initIncoming()

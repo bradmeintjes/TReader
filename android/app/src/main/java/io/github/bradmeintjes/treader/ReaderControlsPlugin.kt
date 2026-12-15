@@ -18,6 +18,13 @@ class ReaderControlsPlugin : Plugin() {
     var volumeKeysEnabled = false
         private set
 
+    /** The app has drawn its first screen: let the splash screen go. */
+    @PluginMethod
+    fun appReady(call: PluginCall) {
+        SplashGate.ready = true
+        call.resolve()
+    }
+
     /** brightness: 0..1 for this window, or a negative number to follow the system. */
     @PluginMethod
     fun setBrightness(call: PluginCall) {

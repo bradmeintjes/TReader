@@ -2,12 +2,19 @@ package io.github.bradmeintjes.treader
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.getcapacitor.BridgeActivity
 
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The splash stays until the library has drawn (or 3 s), so there's no blank flash.
+        val shownAt = SystemClock.uptimeMillis()
+        installSplashScreen().setKeepOnScreenCondition {
+            !SplashGate.ready && SystemClock.uptimeMillis() - shownAt < 3000
+        }
         registerPlugin(ReaderControlsPlugin::class.java)
         registerPlugin(DownloadsPlugin::class.java)
         registerPlugin(IncomingPlugin::class.java)
@@ -35,4 +42,9 @@ class MainActivity : BridgeActivity() {
         if (controls?.handleKey(event) == true) return true
         return super.dispatchKeyEvent(event)
     }
+}
+
+/** Set once the web app has drawn its first screen. */
+object SplashGate {
+    @Volatile var ready = false
 }
