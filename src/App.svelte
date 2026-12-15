@@ -11,6 +11,7 @@
   import Reader from './screens/Reader.svelte'
   import Series from './screens/Series.svelte'
   import EditDetails from './screens/EditDetails.svelte'
+  import Stats from './screens/Stats.svelte'
   import { reading } from './lib/reading.svelte'
   import { downloads } from './lib/downloads.svelte'
   import { initIncoming } from './lib/incoming'
@@ -54,6 +55,8 @@
       <Settings />
     {:else if nav.current.name === 'series'}
       <Series series={nav.current.series} />
+    {:else if nav.current.name === 'stats'}
+      <Stats />
     {:else if nav.current.name === 'edit'}
       {#key nav.current.bookId}
         <EditDetails bookId={nav.current.bookId} />

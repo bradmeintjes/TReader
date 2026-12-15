@@ -11,11 +11,13 @@
   import {
     bookmarks as marksDb,
     highlights as highlightsDb,
+    readingDays,
     type BookmarkRecord,
     type HighlightColor,
     type HighlightRecord,
   } from '../lib/db'
   import { toast } from '../lib/toast.svelte'
+  import { ReadingClock } from '../lib/stats'
   import { library } from '../lib/library.svelte'
   import { nav } from '../lib/nav.svelte'
   import { setSystemBars } from '../lib/platform'
@@ -67,9 +69,17 @@
       openedAt: Date.now(),
     })
   }
+  // Reading time for stats: the time between page turns while the book is on screen.
+  const clock = new ReadingClock((day, add) => readingDays.add(day, bookId, add))
   const onHidden = () => {
-    if (document.visibilityState === 'hidden') flush()
+    if (document.visibilityState === 'hidden') {
+      flush()
+      void clock.stop()
+    } else if (!session.loading && !session.error) clock.start(session.page)
   }
+  $effect(() => {
+    if (!session.loading && !session.error) untrack(() => clock.start(session.page))
+  })
 
   /** Taps: left third goes back a page, the rest goes forward. */
   let selectedAtDown = false
@@ -250,6 +260,7 @@
   // `selected` here must not make that effect depend on it.
   session.onRelocate((p) => {
     save(p)
+    if (!session.loading) clock.activity(p.page)
     untrack(() => {
       if (selected) selected = session.selection()
     })
@@ -339,6 +350,7 @@
 
   onDestroy(() => {
     flush()
+    void clock.stop()
     document.removeEventListener('visibilitychange', onHidden)
     window.removeEventListener('keydown', onKey)
     session.destroy()

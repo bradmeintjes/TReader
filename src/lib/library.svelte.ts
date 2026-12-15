@@ -171,7 +171,7 @@ export class Library {
   }
 
   async setFinished(id: string, finished: boolean) {
-    await this.update(id, finished ? { finished: true, progress: 1 } : { finished: false })
+    await this.update(id, finished ? { finished: true, progress: 1, finishedAt: Date.now() } : { finished: false, finishedAt: undefined })
   }
 
   /** Add the bundled demo books (or bring them back if removed). */
