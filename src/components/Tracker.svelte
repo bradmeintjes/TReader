@@ -2,7 +2,15 @@
   import { onMount } from 'svelte'
   import { fade } from 'svelte/transition'
   import Icon from './Icon.svelte'
-  import type { BookmarkRecord } from '../lib/db'
+  import type { BookmarkRecord, HighlightRecord } from '../lib/db'
+  import {
+    COLOR_STYLE,
+    HIGHLIGHT_COLORS,
+    filterHighlights,
+    highlightWhere,
+    inReadingOrder,
+    type HighlightFilter,
+  } from '../lib/reader/highlights'
   import { nav } from '../lib/nav.svelte'
   import { chapterAt, pagesLeftLabel, type Chapter } from '../lib/reader/chapters'
   import type { ReaderSession } from '../lib/reader/session.svelte'
@@ -10,18 +18,25 @@
   let {
     session,
     marks,
+    highlights = [],
     onclose,
     ongo,
     onremovemark,
   }: {
     session: ReaderSession
     marks: BookmarkRecord[]
+    highlights?: HighlightRecord[]
     onclose: () => void
     ongo: (target: { chapter?: Chapter; page?: number; cfi?: string }) => void
     onremovemark: (m: BookmarkRecord) => void
   } = $props()
 
-  let list = $state<'contents' | 'bookmarks' | null>(null)
+  type ListName = 'contents' | 'bookmarks' | 'highlights'
+  let list = $state<ListName | null>(null)
+  let filter = $state<HighlightFilter>('all')
+  let ordered = $derived(inReadingOrder(highlights))
+  let shown = $derived(filterHighlights(ordered, filter))
+  let withNotes = $derived(filterHighlights(highlights, 'notes').length)
   // While dragging, show where the slider would land.
   let drag = $state<number | null>(null)
   let page = $derived(drag ?? session.page)
@@ -44,7 +59,7 @@
     if (days < 7) return `${days} days ago`
     return new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' })
   }
-  const toggle = (which: 'contents' | 'bookmarks') => (list = list === which ? null : which)
+  const toggle = (which: ListName) => (list = list === which ? null : which)
 </script>
 
 <button class="outside" aria-label="Close page tracker" onclick={onclose}></button>
@@ -61,6 +76,32 @@
           </button>
         {:else}
           <p class="hint">This book has no table of contents.</p>
+        {/each}
+      {:else if list === 'highlights'}
+        <div class="filters" role="group" aria-label="Show highlights">
+          <button class="chip" aria-pressed={filter === 'all'} onclick={() => (filter = 'all')}>All {highlights.length}</button>
+          <button class="chip" aria-pressed={filter === 'notes'} onclick={() => (filter = 'notes')}>With notes {withNotes}</button>
+          {#each HIGHLIGHT_COLORS as c (c)}
+            <button
+              class="chip dot"
+              aria-label={COLOR_STYLE[c].name}
+              aria-pressed={filter === c}
+              onclick={() => (filter = filter === c ? 'all' : c)}>
+              <span style:background={COLOR_STYLE[c].ink}></span>
+            </button>
+          {/each}
+        </div>
+        {#each shown as h (h.id)}
+          <button class="hl" data-testid="highlight-row" style:--hl={COLOR_STYLE[h.color].ink} onclick={() => ongo({ cfi: h.cfi })}>
+            <span class="where">{highlightWhere(h)}</span>
+            <span class="excerpt">{h.text}</span>
+            {#if h.note?.trim()}<span class="hl-note"><Icon name="note" size={14} stroke={1.8} />{h.note}</span>{/if}
+            <span class="muted small">{when(h.createdAt)}</span>
+          </button>
+        {:else}
+          <p class="hint">
+            {highlights.length ? 'No highlights match.' : 'Press and hold a word, then pick a colour to highlight.'}
+          </p>
         {/each}
       {:else}
         {#each marks as m (m.id)}
@@ -113,6 +154,11 @@
     <button aria-pressed={list === 'bookmarks'} onclick={() => toggle('bookmarks')}>
       <Icon name="bookmark" size={16} /> Bookmarks
     </button>
+    {#if !session.fixed}
+      <button aria-pressed={list === 'highlights'} onclick={() => toggle('highlights')}>
+        <Icon name="highlight" size={16} /> Highlights
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -221,6 +267,69 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  .filters {
+    display: flex;
+    gap: 6px;
+    padding: 2px 10px 8px;
+    overflow-x: auto;
+  }
+  .chip {
+    height: 30px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 15px;
+    background: var(--ui-chip);
+    color: var(--ui-text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .chip[aria-pressed='true'] {
+    background: var(--ui-accent);
+    color: var(--ui-accent-text);
+  }
+  .chip.dot {
+    width: 38px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .chip.dot span {
+    width: 12px;
+    height: 12px;
+    border-radius: 6px;
+  }
+  .hl {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 10px 12px 14px;
+    margin-left: 0;
+    border: none;
+    border-bottom: 1px solid var(--ui-line);
+    border-left: 3px solid var(--hl);
+    background: transparent;
+    color: var(--ui-text);
+    text-align: left;
+  }
+  .hl .excerpt {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .hl-note {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+    font-size: 13px;
+    color: var(--ui-muted);
+  }
+  .hl-note :global(svg) {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
   .bm-x {
     width: 36px;
     height: 36px;
@@ -309,6 +418,8 @@
   }
   .tabs button {
     flex: 1;
+    min-width: 0;
+    white-space: nowrap;
     height: 40px;
     border: none;
     border-radius: 10px;
@@ -319,7 +430,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 6px;
   }
   .tabs button[aria-pressed='true'] {
     background: var(--ui-chip);

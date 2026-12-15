@@ -1,7 +1,9 @@
 // Drives a foliate-js <foliate-view> for one open book.
+import { untrack } from 'svelte'
 import { foliateUrl } from '../bookmeta'
 import { linkPrompt } from '../links-prompt.svelte'
-import type { BookRecord } from '../db'
+import type { BookRecord, HighlightRecord } from '../db'
+import { drawHighlight } from './highlights'
 import { bookFiles } from '../files'
 import {
   buildChapters,
@@ -43,7 +45,7 @@ export interface FoliateView extends HTMLElement {
     next: () => Promise<void>
     prev: () => Promise<void>
     goTo?: (target: { index: number; anchor?: number }) => Promise<void>
-    getContents?: () => { index: number }[]
+    getContents?: () => { index: number; doc?: Document }[]
     /** Paginated renderer only: current screen page and page count, padding pages included. */
     page?: number
     pages?: number
@@ -58,6 +60,9 @@ export interface FoliateView extends HTMLElement {
   next(): Promise<void>
   prev(): Promise<void>
   close(): void
+  addAnnotation(a: { value: string; [k: string]: unknown }, remove?: boolean): Promise<unknown>
+  deleteAnnotation(a: { value: string }): Promise<unknown>
+  getCFI(index: number, range: Range): string
   search(opts: { query: string }): AsyncGenerator<unknown>
   clearSearch(): void
 }
@@ -91,10 +96,15 @@ export class ReaderSession {
   cfi = $state('')
 
   view: FoliateView | null = null
+  /** When a highlight was last tapped, so the same tap doesn't also turn the page. */
+  annotationTapAt = 0
   private starts: number[] = []
   private range: Range | null = null
   private listeners: Array<(p: Place) => void> = []
   private loadListeners: Array<(doc: Document) => void> = []
+  private annotationListeners: Array<(cfi: string) => void> = []
+  /** Highlights drawn over the book, by CFI. */
+  private marks = new Map<string, HighlightRecord>()
 
   onRelocate(fn: (p: Place) => void) {
     this.listeners.push(fn)
@@ -102,6 +112,59 @@ export class ReaderSession {
 
   onLoad(fn: (doc: Document) => void) {
     this.loadListeners.push(fn)
+  }
+
+  /** A tap on a highlight. */
+  onAnnotationTap(fn: (cfi: string) => void) {
+    this.annotationListeners.push(fn)
+  }
+
+  /** Draw exactly these highlights (adds, recolours and removes as needed). */
+  setHighlights(list: HighlightRecord[]) {
+    const next = new Map(list.map((h) => [h.cfi, h]))
+    const view = this.view
+    for (const cfi of this.marks.keys()) {
+      if (!next.has(cfi)) void view?.deleteAnnotation({ value: cfi }).catch(() => {})
+    }
+    const changed = list.filter((h) => {
+      const was = this.marks.get(h.cfi)
+      return !was || was.color !== h.color || !!was.note?.trim() !== !!h.note?.trim()
+    })
+    this.marks = next
+    if (view?.book) for (const h of changed) this.annotate(h)
+  }
+
+  private annotate(h: HighlightRecord) {
+    void this.view
+      ?.addAnnotation({ value: h.cfi, color: h.color, note: !!h.note?.trim() })
+      .catch((e) => console.warn('highlight not drawn', e))
+  }
+
+  /** The text selected in the book right now, with its CFI and where it is on screen. */
+  selection(): { cfi: string; text: string; rect: DOMRect } | null {
+    const view = this.view
+    if (!view || this.fixed) return null
+    for (const c of view.renderer.getContents?.() ?? []) {
+      const doc = c.doc
+      const sel = doc?.getSelection()
+      if (!doc || !sel || sel.type !== 'Range' || !sel.rangeCount) continue
+      const range = sel.getRangeAt(0)
+      const text = range.toString().replace(/\s+/g, ' ').trim()
+      if (!text) continue
+      const r = range.getBoundingClientRect()
+      const frame = doc.defaultView?.frameElement?.getBoundingClientRect()
+      const rect = new DOMRect(r.left + (frame?.left ?? 0), r.top + (frame?.top ?? 0), r.width, r.height)
+      try {
+        return { cfi: view.getCFI(c.index, range), text, rect }
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+
+  clearSelection() {
+    for (const c of this.view?.renderer.getContents?.() ?? []) c.doc?.getSelection()?.removeAllRanges()
   }
 
   async open(container: HTMLElement, book: BookRecord) {
@@ -125,6 +188,19 @@ export class ReaderSession {
       view.addEventListener('load', (e) => {
         const { doc } = (e as CustomEvent<{ doc: Document }>).detail
         for (const fn of this.loadListeners) fn(doc)
+      })
+      view.addEventListener('draw-annotation', (e) => {
+        const { draw, annotation } = (e as CustomEvent).detail
+        draw(drawHighlight, { color: annotation.color, note: annotation.note })
+      })
+      view.addEventListener('show-annotation', (e) => {
+        const { value } = (e as CustomEvent<{ value: string }>).detail
+        this.annotationTapAt = Date.now()
+        for (const fn of this.annotationListeners) fn(value)
+      })
+      // Each chapter gets its own overlay as it loads: draw its highlights.
+      view.addEventListener('create-overlay', () => {
+        for (const h of this.marks.values()) this.annotate(h)
       })
       await view.open(file)
       this.fixed = view.isFixedLayout
@@ -162,6 +238,12 @@ export class ReaderSession {
   }
 
   private handleRelocate(d: Relocate) {
+    // A relocation can run inside an effect (style changes re-lay the page): don't let that
+    // effect come to depend on the place it is writing.
+    untrack(() => this.relocated(d))
+  }
+
+  private relocated(d: Relocate) {
     this.range = d.range ?? null
     this.fraction = d.fraction ?? 0
     this.cfi = d.cfi ?? ''

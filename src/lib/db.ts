@@ -47,6 +47,22 @@ export interface BookmarkRecord {
   createdAt: number
 }
 
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink'
+
+export interface HighlightRecord {
+  id: string
+  bookId: string
+  /** EPUB CFI of the highlighted range. */
+  cfi: string
+  text: string
+  color: HighlightColor
+  note?: string
+  /** Chapter title and page when the highlight was made. */
+  chapter: string
+  page: number
+  createdAt: number
+}
+
 export interface DownloadRecord {
   id: string
   kind: 'http' | 'magnet'
@@ -75,11 +91,12 @@ interface TReaderDB extends DBSchema {
   books: { key: string; value: BookRecord; indexes: { openedAt: number; addedAt: number } }
   bookmarks: { key: string; value: BookmarkRecord; indexes: { bookId: string } }
   downloads: { key: string; value: DownloadRecord }
+  highlights: { key: string; value: HighlightRecord; indexes: { bookId: string } }
   settings: { key: string; value: unknown }
 }
 
 export const DB_NAME = 'treader'
-export const DB_VERSION = 1
+export const DB_VERSION = 2
 
 let dbPromise: Promise<IDBPDatabase<TReaderDB>> | null = null
 
@@ -94,6 +111,9 @@ export function db(): Promise<IDBPDatabase<TReaderDB>> {
         marks.createIndex('bookId', 'bookId')
         d.createObjectStore('downloads', { keyPath: 'id' })
         d.createObjectStore('settings')
+      }
+      if (oldVersion < 2) {
+        d.createObjectStore('highlights', { keyPath: 'id' }).createIndex('bookId', 'bookId')
       }
     },
   })
@@ -127,10 +147,12 @@ export const books = {
   },
   async remove(id: string) {
     const d = await db()
-    const tx = d.transaction(['books', 'bookmarks'], 'readwrite')
+    const tx = d.transaction(['books', 'bookmarks', 'highlights'], 'readwrite')
     await tx.objectStore('books').delete(id)
-    const idx = tx.objectStore('bookmarks').index('bookId')
-    for (const key of await idx.getAllKeys(id)) await tx.objectStore('bookmarks').delete(key)
+    for (const store of ['bookmarks', 'highlights'] as const) {
+      const keys = await tx.objectStore(store).index('bookId').getAllKeys(id)
+      for (const key of keys) await tx.objectStore(store).delete(key)
+    }
     await tx.done
   },
 }
@@ -145,5 +167,19 @@ export const bookmarks = {
   },
   async remove(id: string) {
     await (await db()).delete('bookmarks', id)
+  },
+}
+
+export const highlights = {
+  /** In reading order is up to the caller; this is oldest first. */
+  async forBook(bookId: string): Promise<HighlightRecord[]> {
+    const list = await (await db()).getAllFromIndex('highlights', 'bookId', bookId)
+    return list.sort((a, b) => a.createdAt - b.createdAt)
+  },
+  async put(h: HighlightRecord) {
+    await (await db()).put('highlights', h)
+  },
+  async remove(id: string) {
+    await (await db()).delete('highlights', id)
   },
 }

@@ -54,6 +54,13 @@ class ReaderControlsPlugin : Plugin() {
         call.resolve()
     }
 
+    /** The reader shows its own highlight toolbar, so it hides Android's Copy/Share menu. */
+    @PluginMethod
+    fun setTextMenu(call: PluginCall) {
+        TextMenu.hidden = !(call.getBoolean("enabled") ?: true)
+        call.resolve()
+    }
+
     /** Returns true when the key was used for a page turn and must not change the volume. */
     fun handleKey(event: KeyEvent): Boolean {
         if (!volumeKeysEnabled) return false
@@ -63,6 +70,11 @@ class ReaderControlsPlugin : Plugin() {
         }
         return true
     }
+}
+
+/** Whether Android's text selection menu is hidden (MainActivity empties it). */
+object TextMenu {
+    @Volatile var hidden = false
 }
 
 /** Pure helpers, kept apart from Android classes so they are unit-testable. */

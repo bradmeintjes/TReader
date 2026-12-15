@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import { bookmarks, books, getSetting, resetDbForTests, setSetting, type BookRecord } from './db'
+import { openDB } from 'idb'
+import { bookmarks, books, DB_NAME, getSetting, highlights, resetDbForTests, setSetting, type BookRecord, type HighlightRecord } from './db'
 
 const book = (id: string, extra: Partial<BookRecord> = {}): BookRecord => ({
   id,
@@ -50,5 +51,39 @@ describe('books', () => {
     await bookmarks.put({ id: 'old', bookId: 'a', position: '1', label: '', excerpt: '', createdAt: 1 })
     await bookmarks.put({ id: 'new', bookId: 'a', position: '2', label: '', excerpt: '', createdAt: 5 })
     expect((await bookmarks.forBook('a')).map((m) => m.id)).toEqual(['new', 'old'])
+  })
+})
+
+const hl = (id: string, bookId: string, createdAt: number): HighlightRecord => ({
+  id, bookId, cfi: 'epubcfi(/6/4!/4/2,/1:0,/1:5)', text: 'Hello', color: 'yellow', chapter: 'Chapter 1', page: 1, createdAt,
+})
+
+describe('highlights', () => {
+  it('lists a book\'s highlights oldest first and removes them with the book', async () => {
+    await books.put(book('a'))
+    await books.put(book('b'))
+    await highlights.put(hl('h2', 'a', 2))
+    await highlights.put(hl('h1', 'a', 1))
+    await highlights.put(hl('h3', 'b', 3))
+    expect((await highlights.forBook('a')).map((h) => h.id)).toEqual(['h1', 'h2'])
+    await books.remove('a')
+    expect(await highlights.forBook('a')).toEqual([])
+    expect((await highlights.forBook('b')).map((h) => h.id)).toEqual(['h3'])
+  })
+
+  it('upgrading from the first version keeps books and adds the highlights store', async () => {
+    const old = await openDB(DB_NAME, 1, {
+      upgrade(d) {
+        d.createObjectStore('books', { keyPath: 'id' })
+        d.createObjectStore('bookmarks', { keyPath: 'id' }).createIndex('bookId', 'bookId')
+        d.createObjectStore('downloads', { keyPath: 'id' })
+        d.createObjectStore('settings')
+      },
+    })
+    await old.put('books', book('kept'))
+    old.close()
+    expect((await books.get('kept'))?.title).toBe('T kept')
+    await highlights.put(hl('h', 'kept', 1))
+    expect(await highlights.forBook('kept')).toHaveLength(1)
   })
 })

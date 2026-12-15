@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import { bookmarks, books, getSetting, resetDbForTests, setSetting, type BookRecord } from './db'
+import { bookmarks, books, getSetting, highlights, resetDbForTests, setSetting, type BookRecord } from './db'
 import {
   LAST_BACKUP_KEY,
   applyManifest,
@@ -69,13 +69,29 @@ describe('backup manifest', () => {
 
     await fresh()
     const s = await applyManifest(parseManifest(JSON.stringify(m)), allFiles)
-    expect(s).toEqual({ added: 1, updated: 0, bookmarks: 1 })
+    expect(s).toEqual({ added: 1, updated: 0, bookmarks: 1, highlights: 0 })
     const a = (await books.get('a'))!
     expect(a.progress).toBe(0.4)
     expect(a.position).toBe('x')
     expect(a.cover).toBeTruthy()
     expect(await bookmarks.forBook('a')).toHaveLength(1)
     expect(await getSetting('reading', {})).toEqual({ size: 22 })
+  })
+
+  it('carries highlights and notes, and reads older backups that have none', async () => {
+    await books.put(book('a'))
+    await highlights.put({ id: 'h1', bookId: 'a', cfi: 'c', text: 'Truth', color: 'green', note: 'Famous', chapter: 'Chapter 1', page: 1, createdAt: 3 })
+    const m = JSON.parse(JSON.stringify(await buildManifest()))
+    expect(m.highlights).toHaveLength(1)
+
+    await fresh()
+    const s = await applyManifest(parseManifest(JSON.stringify(m)), allFiles)
+    expect(s.highlights).toBe(1)
+    expect((await highlights.forBook('a'))[0]).toMatchObject({ text: 'Truth', color: 'green', note: 'Famous' })
+
+    delete m.highlights
+    await fresh()
+    expect((await applyManifest(parseManifest(JSON.stringify(m)), allFiles)).highlights).toBe(0)
   })
 
   it('keeps whichever copy of a book was read more recently', async () => {
