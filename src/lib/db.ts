@@ -27,6 +27,8 @@ export interface BookRecord {
   removedAt?: number
   /** Human-readable place, e.g. "Chapter 3 · 10 of 304". */
   where?: string
+  /** The book's own summary (blurb) as plain text; '' when it has none, unset until read. */
+  description?: string
 }
 
 export interface BookmarkRecord {

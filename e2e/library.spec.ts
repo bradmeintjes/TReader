@@ -86,3 +86,21 @@ test('import a book file and reject an unsupported one', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('Already in your library.')
   await expect(grid(page).getByRole('button')).toHaveCount(3)
 })
+
+test('the book menu shows the summary, and says when a book has none', async ({ page }) => {
+  await page.getByRole('button', { name: 'Pride and Prejudice' }).click({ button: 'right' })
+  const menu = page.getByRole('dialog', { name: 'Book options' })
+  const summary = menu.getByTestId('book-summary')
+  await expect(summary).toContainText('Pride and Prejudice may today be one of Jane Austen')
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  const short = (await summary.boundingBox())!.height
+  await summary.tap()
+  await expect(summary).toHaveAttribute('aria-expanded', 'true')
+  expect((await summary.boundingBox())!.height).toBeGreaterThan(short)
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'The Tell-Tale Heart' }).click({ button: 'right' })
+  await expect(menu.getByTestId('book-summary')).toHaveCount(0)
+  await menu.getByRole('button', { name: 'Book details' }).tap()
+  await expect(menu.getByText('Not included in this book')).toBeVisible()
+})

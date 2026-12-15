@@ -5,13 +5,15 @@ export interface BookMeta {
   title: string
   author: string
   cover?: Blob
+  /** Plain-text summary, '' when the book has none. */
+  description: string
 }
 
 type LangMap = string | Record<string, string> | undefined
 type Contributor = string | { name?: LangMap } | undefined
 
 interface FoliateBook {
-  metadata?: { title?: LangMap; author?: Contributor | Contributor[] }
+  metadata?: { title?: LangMap; author?: Contributor | Contributor[]; description?: LangMap }
   getCover?: () => Promise<Blob | null>
   destroy?: () => void
 }
@@ -48,10 +50,52 @@ export async function readMeta(file: File): Promise<BookMeta> {
     } catch {
       // No usable cover; the library draws one.
     }
-    return { title, author, cover }
+    return { title, author, cover, description: plainText(lang(book.metadata?.description)) }
   } finally {
     book.destroy?.()
   }
+}
+
+/** Only the summary, for books added before summaries were kept. */
+export async function readDescription(file: File): Promise<string> {
+  const book = await makeBook(file)
+  try {
+    return plainText(lang(book.metadata?.description))
+  } finally {
+    book.destroy?.()
+  }
+}
+
+const BLOCKS = new Set(['P', 'DIV', 'BR', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'SECTION'])
+
+/**
+ * Book summaries are often HTML (sometimes escaped twice). Keep the words and the paragraph
+ * breaks, drop the markup; never render it, so a book can't inject anything into the app.
+ */
+export function plainText(raw: string | undefined): string {
+  if (!raw) return ''
+  let text = raw
+  for (let i = 0; i < 2 && /<[a-z!/]|&[#a-z0-9]+;/i.test(text); i++) {
+    const doc = new DOMParser().parseFromString(text, 'text/html')
+    const parts: string[] = []
+    const walk = (n: Node) => {
+      if (n.nodeType === Node.TEXT_NODE) parts.push(n.textContent ?? '')
+      else if (n.nodeType === Node.ELEMENT_NODE) {
+        const tag = (n as Element).tagName
+        if (tag === 'SCRIPT' || tag === 'STYLE') return
+        if (BLOCKS.has(tag)) parts.push('\n')
+        n.childNodes.forEach(walk)
+        if (BLOCKS.has(tag)) parts.push('\n')
+      }
+    }
+    walk(doc.body)
+    text = parts.join('')
+  }
+  return text
+    .split(/\n\s*\n|\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 /** Scale a cover down to a small JPEG for the library grid. */

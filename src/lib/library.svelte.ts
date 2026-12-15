@@ -3,7 +3,7 @@
 import { books, getSetting, setSetting, type BookRecord } from './db'
 import { bookFiles } from './files'
 import { detectFormat, looksLike, sha256Hex, titleFromFileName } from './formats'
-import { readMeta, type BookMeta } from './bookmeta'
+import { readDescription, readMeta, type BookMeta } from './bookmeta'
 
 export type ImportResult =
   | { status: 'added' | 'restored' | 'duplicate'; book: BookRecord }
@@ -11,11 +11,12 @@ export type ImportResult =
 
 export interface LibraryDeps {
   readMeta: (file: File) => Promise<BookMeta>
-  files: Pick<typeof bookFiles, 'write' | 'remove' | 'exists'>
+  readDescription: (file: File) => Promise<string>
+  files: Pick<typeof bookFiles, 'write' | 'remove' | 'exists' | 'read'>
   now: () => number
 }
 
-const defaultDeps: LibraryDeps = { readMeta, files: bookFiles, now: () => Date.now() }
+const defaultDeps: LibraryDeps = { readMeta, readDescription, files: bookFiles, now: () => Date.now() }
 
 export const DEMO_BOOKS = ['demo/pride-and-prejudice.epub', 'demo/tell-tale-heart.pdf']
 const DEMO_SEEDED = 'library.demoSeeded'
@@ -83,7 +84,7 @@ export class Library {
         await this.save(restored)
         return { status: 'restored', book: restored }
       }
-      let meta: BookMeta = { title: '', author: '' }
+      let meta: BookMeta = { title: '', author: '', description: '' }
       try {
         meta = await withTimeout(this.deps.readMeta(new File([bytes], file.name, { type: file.type })), 20_000)
       } catch (e) {
@@ -97,6 +98,7 @@ export class Library {
         size: bytes.length,
         file: name,
         cover: meta.cover,
+        description: meta.description,
         addedAt: this.deps.now(),
         progress: 0,
         ...extra,
@@ -114,6 +116,23 @@ export class Library {
     const out: ImportResult[] = []
     for (const f of files) out.push(await this.importFile(f))
     return out
+  }
+
+  /** The book's summary, read from its file the first time for books added before summaries were kept. */
+  async description(id: string): Promise<string> {
+    const b = this.get(id)
+    if (!b) return ''
+    if (b.description !== undefined) return b.description
+    let description = ''
+    try {
+      const bytes = await this.deps.files.read(b.file)
+      description = await withTimeout(this.deps.readDescription(new File([bytes as BlobPart], b.file)), 20_000)
+    } catch (e) {
+      console.warn('Could not read summary', b.file, e)
+      return ''
+    }
+    await this.update(id, { description })
+    return description
   }
 
   /** Take a book off the shelf and delete its file. Progress and bookmarks are kept. */

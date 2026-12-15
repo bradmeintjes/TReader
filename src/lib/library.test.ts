@@ -6,10 +6,20 @@ import { Library, type LibraryDeps } from './library.svelte'
 let stored: Map<string, Uint8Array>
 let clock: number
 let lib: Library
+let descriptionReads = 0
 
 const deps = (): LibraryDeps => ({
-  readMeta: async (f) => ({ title: f.name.startsWith('x') ? '' : 'Meta ' + f.name, author: 'Someone' }),
+  readMeta: async (f) => ({
+    title: f.name.startsWith('x') ? '' : 'Meta ' + f.name,
+    author: 'Someone',
+    description: f.name.startsWith('x') ? '' : 'About ' + f.name,
+  }),
+  readDescription: async () => {
+    descriptionReads++
+    return 'Read later'
+  },
   files: {
+    read: async (n) => stored.get(n)!,
     write: async (n, d) => void stored.set(n, d),
     remove: async (n) => void stored.delete(n),
     exists: async (n) => stored.has(n),
@@ -24,6 +34,7 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
   stored = new Map()
   clock = 0
+  descriptionReads = 0
   lib = new Library(deps())
   await lib.load()
 })
@@ -99,5 +110,27 @@ describe('library import', () => {
     const again = new Library(deps())
     await again.load()
     expect(again.visible).toHaveLength(1)
+  })
+})
+
+describe('book summaries', () => {
+  it('keeps the summary from import and reads it from the file only once for older books', async () => {
+    const r = await lib.importFile(pdf('one'))
+    if (r.status !== 'added') throw new Error(r.status)
+    expect(await lib.description(r.book.id)).toBe('About a.pdf')
+    expect(descriptionReads).toBe(0)
+
+    // A book added before summaries were kept.
+    await lib.update(r.book.id, { description: undefined })
+    expect(await lib.description(r.book.id)).toBe('Read later')
+    expect(await lib.description(r.book.id)).toBe('Read later')
+    expect(descriptionReads).toBe(1)
+  })
+
+  it('stores an empty summary for a book without one', async () => {
+    const r = await lib.importFile(pdf('two', 'x.pdf'))
+    if (r.status !== 'added') throw new Error(r.status)
+    expect(r.book.description).toBe('')
+    expect(await lib.description(r.book.id)).toBe('')
   })
 })
