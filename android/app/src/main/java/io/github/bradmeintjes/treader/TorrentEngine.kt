@@ -16,8 +16,12 @@ import java.util.concurrent.Executors
  */
 object TorrentEngine {
     interface Listener {
-        fun onProgress(id: String, title: String, received: Long, total: Long)
-        fun onDone(id: String, path: String, name: String)
+        /** [books] is how many ebooks the torrent holds (0 until the metadata arrives). */
+        fun onProgress(id: String, title: String, received: Long, total: Long, books: Int)
+        /** One book file finished while the rest of the torrent is still coming. */
+        fun onFile(id: String, path: String, name: String)
+        /** The torrent finished; [files] are the books not already sent through onFile. */
+        fun onDone(id: String, files: List<Pair<String, String>>)
         fun onError(id: String, message: String)
         fun onIdle()
     }
@@ -98,19 +102,21 @@ object TorrentEngine {
             root.deleteRecursively()
             root.mkdirs()
             val s = session()
-            listener?.onProgress(job.id, job.title, 0, 0)
+            listener?.onProgress(job.id, job.title, 0, 0, 0)
             val meta = s.fetchMagnet(job.magnet, METADATA_TIMEOUT_S, root)
                 ?: throw TorrentError("Not enough peers")
             if (job.cancelled) return
             val info = TorrentInfo.bdecode(meta)
             val files = info.files()
             val candidates = (0 until files.numFiles()).map { BookPicker.Candidate(files.filePath(it), files.fileSize(it)) }
-            val index = BookPicker.choose(candidates) ?: throw TorrentError("No valid book file")
-            val size = files.fileSize(index)
+            val wanted = BookPicker.chooseAll(candidates)
+            if (wanted.isEmpty()) throw TorrentError("No valid book file")
+            val size = wanted.sumOf { files.fileSize(it) }
             if (root.usableSpace < size + 20L * 1024 * 1024) throw TorrentError("Not enough storage")
             job.title = info.name().ifBlank { job.title }
 
-            val priorities = Array(files.numFiles()) { if (it == index) Priority.DEFAULT else Priority.IGNORE }
+            val chosen = wanted.toSet()
+            val priorities = Array(files.numFiles()) { if (it in chosen) Priority.DEFAULT else Priority.IGNORE }
             s.download(info, root, null, priorities, null, torrent_flags_t())
             var handle: TorrentHandle? = null
             for (i in 0 until 50) {
@@ -121,13 +127,31 @@ object TorrentEngine {
             handle ?: throw TorrentError("Download failed")
             job.handle = handle
 
+            out.deleteRecursively()
+            out.mkdirs()
+            val names = BookPicker.uniqueNames(wanted.map { DownloadNames.sanitize(File(files.filePath(it)).name) })
+            val sent = mutableSetOf<Int>()
+
             var lastProgressAt = System.currentTimeMillis()
             var lastDone = -1L
             while (!job.cancelled) {
-                val done = handle.fileProgress().getOrElse(index) { 0L }
+                val progress = handle.fileProgress()
+                val done = wanted.sumOf { progress.getOrElse(it) { 0L } }
                 job.progress = if (size > 0) done.toDouble() / size else 0.0
-                listener?.onProgress(job.id, job.title, done, size)
+                listener?.onProgress(job.id, job.title, done, size, wanted.size)
                 if (done >= size) break
+                // Hand over each book as soon as its own file is complete.
+                if (wanted.size > 1) {
+                    for ((i, index) in wanted.withIndex()) {
+                        if (i in sent || progress.getOrElse(index) { 0L } < files.fileSize(index)) continue
+                        handle.flushCache()
+                        Thread.sleep(300)
+                        val dest = File(out, names[i])
+                        File(root, files.filePath(index)).copyTo(dest, overwrite = true)
+                        sent += i
+                        listener?.onFile(job.id, dest.absolutePath, names[i])
+                    }
+                }
                 val st = handle.status()
                 if (done != lastDone) {
                     lastDone = done
@@ -149,19 +173,15 @@ object TorrentEngine {
                 runCatching { s.remove(handle) }
                 Thread.sleep(500)
             }
-            val src = File(root, files.filePath(index))
-            out.deleteRecursively()
-            out.mkdirs()
-            val name = DownloadNames.sanitize(src.name)
-            val dest = File(out, name)
-            if (job.keepSharing) {
-                src.copyTo(dest, overwrite = true)
-                seeding[job.id] = handle to root
-            } else if (!src.renameTo(dest)) {
-                src.copyTo(dest, overwrite = true)
+            val results = wanted.withIndex().filter { it.index !in sent }.map { (i, index) ->
+                val src = File(root, files.filePath(index))
+                val dest = File(out, names[i])
+                if (job.keepSharing || !src.renameTo(dest)) src.copyTo(dest, overwrite = true)
+                dest.absolutePath to names[i]
             }
+            if (job.keepSharing) seeding[job.id] = handle to root
             finish(job)
-            listener?.onDone(job.id, dest.absolutePath, name)
+            listener?.onDone(job.id, results)
         } catch (e: TorrentError) {
             if (!job.cancelled) {
                 job.handle?.let { h -> runCatching { session?.remove(h) } }
@@ -182,17 +202,26 @@ object TorrentEngine {
 
 class TorrentError(message: String) : Exception(message)
 
-/** Chooses the one book file in a torrent. */
+/** Chooses the book files in a torrent. */
 object BookPicker {
     data class Candidate(val path: String, val size: Long)
 
-    /** Preferred formats first; ties go to the larger file. */
-    private val preference = listOf("epub", "azw3", "mobi", "fb2", "pdf", "cbz")
+    /** Every book file in the torrent (supported format, not empty), in torrent order. */
+    fun chooseAll(files: List<Candidate>): List<Int> =
+        files.withIndex().filter { (_, f) -> f.size > 0 && BookFormats.fromName(f.path) != null }.map { it.index }
 
-    fun choose(files: List<Candidate>): Int? =
-        files.withIndex()
-            .mapNotNull { (i, f) -> BookFormats.fromName(f.path)?.let { Triple(i, preference.indexOf(it), f.size) } }
-            .filter { it.third > 0 }
-            .sortedWith(compareBy<Triple<Int, Int, Long>> { it.second }.thenByDescending { it.third })
-            .firstOrNull()?.first
+    /** Names that are unique within one folder: "Emma.epub", "Emma (2).epub". */
+    fun uniqueNames(names: List<String>): List<String> {
+        val used = mutableSetOf<String>()
+        return names.map { name ->
+            var candidate = name
+            var n = 2
+            while (!used.add(candidate.lowercase())) {
+                val dot = name.lastIndexOf('.')
+                candidate = if (dot > 0) "${name.substring(0, dot)} ($n)${name.substring(dot)}" else "$name ($n)"
+                n++
+            }
+            candidate
+        }
+    }
 }

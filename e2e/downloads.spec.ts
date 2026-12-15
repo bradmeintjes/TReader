@@ -33,7 +33,7 @@ test('the Add sheet explains links and blocks bad ones', async ({ page }) => {
   await sheet.getByPlaceholder('Magnet link or link to a book').fill('https://books.example/a/Emma.epub')
   await expect(sheet.getByText('Direct download, EPUB file.')).toBeVisible()
   await sheet.getByPlaceholder('Magnet link or link to a book').fill('magnet:?xt=urn:btih:5a8ce26e8a19a877d8ccc927fcc18e34e1f5ff67&dn=Emma')
-  await expect(sheet.getByText('Magnet link: only the book file will be downloaded.')).toBeVisible()
+  await expect(sheet.getByText('Magnet link: only the ebooks in it will be downloaded.')).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Download book' })).toBeEnabled()
 })
 

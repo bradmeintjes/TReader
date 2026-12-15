@@ -43,3 +43,14 @@ describe('linkHint', () => {
     expect(linkHint('https://x.org/page.html').ok).toBe(false)
   })
 })
+
+import { torrentNote } from './links'
+
+describe('torrentNote', () => {
+  it('says what the torrent holds and how much is in the library', () => {
+    expect(torrentNote(undefined, undefined, null)).toBe('Finding peers…')
+    expect(torrentNote(1, 0, null)).toBe('1 book · Starting…')
+    expect(torrentNote(5, 0, '12%')).toBe('5 books · 12%')
+    expect(torrentNote(5, 2, '47%')).toBe('2 of 5 books added · 47%')
+  })
+})
