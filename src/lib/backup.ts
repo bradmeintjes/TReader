@@ -3,7 +3,7 @@
 // and read natively (see BookStorePlugin.kt) so big libraries never cross the bridge;
 // the web build (and the UI tests) zip in memory with fflate.
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { db, type BookmarkRecord, type BookRecord, type HighlightRecord } from './db'
+import { db, type BookmarkRecord, type BookRecord, type HighlightRecord, type ReadingDay } from './db'
 import { base64ToBytes, bytesToBase64 } from './files'
 
 export const BACKUP_VERSION = 1
@@ -23,6 +23,8 @@ export interface BackupManifest {
   bookmarks: BookmarkRecord[]
   /** Added after the first release; older backups have none. */
   highlights?: HighlightRecord[]
+  /** Reading time per book and day (stats). */
+  reading?: ReadingDay[]
   settings: Record<string, unknown>
 }
 
@@ -51,12 +53,13 @@ export async function buildManifest(now = Date.now()): Promise<BackupManifest> {
   }
   const marks = (await d.getAll('bookmarks')).filter((m) => ids.has(m.bookId))
   const marked = (await d.getAll('highlights')).filter((h) => ids.has(h.bookId))
+  const reading = await d.getAll('reading')
   const settings: Record<string, unknown> = {}
   const keys = await d.getAllKeys('settings')
   for (const k of keys) {
     if (typeof k === 'string' && !LOCAL_SETTINGS.has(k)) settings[k] = await d.get('settings', k)
   }
-  return { app: 'TReader', version: BACKUP_VERSION, createdAt: now, books, bookmarks: marks, highlights: marked, settings }
+  return { app: 'TReader', version: BACKUP_VERSION, createdAt: now, books, bookmarks: marks, highlights: marked, reading, settings }
 }
 
 export function parseManifest(text: string): BackupManifest {
@@ -68,7 +71,7 @@ export function parseManifest(text: string): BackupManifest {
   }
   if (m?.app !== 'TReader' || !Array.isArray(m.books)) throw new Error('This is not a TReader backup.')
   if (m.version > BACKUP_VERSION) throw new Error('This backup is from a newer TReader. Update the app first.')
-  return { ...m, bookmarks: m.bookmarks ?? [], highlights: m.highlights ?? [], settings: m.settings ?? {} }
+  return { ...m, bookmarks: m.bookmarks ?? [], highlights: m.highlights ?? [], reading: m.reading ?? [], settings: m.settings ?? {} }
 }
 
 /**
@@ -111,6 +114,11 @@ export async function applyManifest(
     if (here) continue
     await d.put('highlights', h)
     summary.highlights++
+  }
+  // Reading time: keep the larger count for each book and day (it only ever grows).
+  for (const r of m.reading ?? []) {
+    const here = await d.get('reading', r.id)
+    if (!here || r.ms > here.ms) await d.put('reading', r)
   }
   for (const [k, v] of Object.entries(m.settings)) {
     if (!LOCAL_SETTINGS.has(k)) await d.put('settings', v, k)

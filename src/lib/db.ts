@@ -22,6 +22,8 @@ export interface BookRecord {
   /** 0..1 */
   progress: number
   finished?: boolean
+  /** When it was marked finished (for reading stats). */
+  finishedAt?: number
   /** EPUB CFI or "page:N" for PDF. */
   position?: string
   demo?: boolean
@@ -63,6 +65,18 @@ export interface HighlightRecord {
   createdAt: number
 }
 
+/** Reading time for one book on one day (local date). */
+export interface ReadingDay {
+  /** `${day}|${bookId}` */
+  id: string
+  /** Local date, YYYY-MM-DD. */
+  day: string
+  bookId: string
+  ms: number
+  pages: number
+  sessions: number
+}
+
 export interface DownloadRecord {
   id: string
   kind: 'http' | 'magnet'
@@ -92,11 +106,12 @@ interface TReaderDB extends DBSchema {
   bookmarks: { key: string; value: BookmarkRecord; indexes: { bookId: string } }
   downloads: { key: string; value: DownloadRecord }
   highlights: { key: string; value: HighlightRecord; indexes: { bookId: string } }
+  reading: { key: string; value: ReadingDay; indexes: { day: string } }
   settings: { key: string; value: unknown }
 }
 
 export const DB_NAME = 'treader'
-export const DB_VERSION = 2
+export const DB_VERSION = 3
 
 let dbPromise: Promise<IDBPDatabase<TReaderDB>> | null = null
 
@@ -114,6 +129,9 @@ export function db(): Promise<IDBPDatabase<TReaderDB>> {
       }
       if (oldVersion < 2) {
         d.createObjectStore('highlights', { keyPath: 'id' }).createIndex('bookId', 'bookId')
+      }
+      if (oldVersion < 3) {
+        d.createObjectStore('reading', { keyPath: 'id' }).createIndex('day', 'day')
       }
     },
   })
@@ -181,5 +199,20 @@ export const highlights = {
   },
   async remove(id: string) {
     await (await db()).delete('highlights', id)
+  },
+}
+
+export const readingDays = {
+  async all(): Promise<ReadingDay[]> {
+    return (await db()).getAll('reading')
+  },
+  /** Add time and pages to a book's day. */
+  async add(day: string, bookId: string, add: { ms: number; pages: number; sessions: number }) {
+    const d = await db()
+    const tx = d.transaction('reading', 'readwrite')
+    const id = `${day}|${bookId}`
+    const was = (await tx.store.get(id)) ?? { id, day, bookId, ms: 0, pages: 0, sessions: 0 }
+    await tx.store.put({ ...was, ms: was.ms + add.ms, pages: was.pages + add.pages, sessions: was.sessions + add.sessions })
+    await tx.done
   },
 }

@@ -7,6 +7,7 @@
   import { toast } from '../lib/toast.svelte'
   import BottomSheet from '../components/BottomSheet.svelte'
   import { lastBackupLabel } from '../lib/backup'
+  import { nav } from '../lib/nav.svelte'
   import { isNative } from '../lib/platform'
   import { restoreMessage, storage } from '../lib/storage.svelte'
   import { DOWNLOAD_MB, dictionary } from '../lib/dictionary/dictionary.svelte'
@@ -141,6 +142,13 @@
           <span class="sub" data-testid="last-backup">{lastBackupLabel(storage.lastBackupAt)}</span>
         </span>
         <span class="value">{storage.busy === 'restore' ? 'Restoring…' : 'Import'}</span>
+      </button>
+      <button class="row divided" onclick={() => nav.go({ name: 'stats' })}>
+        <span class="labels">
+          <span class="label">Reading stats</span>
+          <span class="sub">Time per day, streak and books, kept on your phone</span>
+        </span>
+        <span class="value">›</span>
       </button>
       <button class="row divided" onclick={dictionaryRow} disabled={dictionary.state === 'downloading'}>
         <span class="labels">

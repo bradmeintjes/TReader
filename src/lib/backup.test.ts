@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import { bookmarks, books, getSetting, highlights, resetDbForTests, setSetting, type BookRecord } from './db'
+import { bookmarks, books, getSetting, highlights, readingDays, resetDbForTests, setSetting, type BookRecord } from './db'
 import {
   LAST_BACKUP_KEY,
   applyManifest,
@@ -92,6 +92,22 @@ describe('backup manifest', () => {
     delete m.highlights
     await fresh()
     expect((await applyManifest(parseManifest(JSON.stringify(m)), allFiles)).highlights).toBe(0)
+  })
+
+  it('carries reading time, keeping the larger count for a day', async () => {
+    await books.put(book('a'))
+    await readingDays.add('2026-12-14', 'a', { ms: 600_000, pages: 12, sessions: 1 })
+    await readingDays.add('2026-12-15', 'a', { ms: 60_000, pages: 1, sessions: 1 })
+    const m = JSON.parse(JSON.stringify(await buildManifest()))
+
+    await fresh()
+    await readingDays.add('2026-12-15', 'a', { ms: 900_000, pages: 20, sessions: 2 })
+    await applyManifest(parseManifest(JSON.stringify(m)), allFiles)
+    const days = (await readingDays.all()).sort((x, y) => x.day.localeCompare(y.day))
+    expect(days.map((d) => [d.day, d.ms])).toEqual([
+      ['2026-12-14', 600_000],
+      ['2026-12-15', 900_000],
+    ])
   })
 
   it('keeps whichever copy of a book was read more recently', async () => {
