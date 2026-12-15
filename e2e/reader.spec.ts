@@ -90,6 +90,58 @@ test('a swipe inside the text turns the page', async ({ page }) => {
   expect(await settle(page)).toBeGreaterThan(before)
 })
 
+test('turning across a chapter edge never shows a blank page, both ways', async ({ page }) => {
+  await openBook(page, 'Pride and Prejudice')
+  const box = (await page.getByTestId('reader').boundingBox())!
+  const state = () =>
+    page.evaluate(() => {
+      const v = document.querySelector('foliate-view') as any
+      const r = v.renderer
+      return { index: r.getContents()[0].index as number, page: r.page as number, pages: r.pages as number }
+    })
+  // Start of a chapter in the middle of the book.
+  await page.evaluate(() => (document.querySelector('foliate-view') as any).renderer.goTo({ index: 12, anchor: 0 }))
+  await settle(page)
+  const start = await state()
+  expect(start.page).toBe(1)
+
+  // Record every frame: whether the view is visible and which page it shows.
+  const record = () =>
+    page.evaluate(() => {
+      const v = document.querySelector('foliate-view') as any
+      ;(window as any).frames_ = []
+      const t0 = performance.now()
+      const tick = () => {
+        const r = v.renderer
+        ;(window as any).frames_.push({ o: Number(getComputedStyle(v).opacity), page: r.page, pages: r.pages })
+        if (performance.now() - t0 < 1200) requestAnimationFrame(tick)
+      }
+      tick()
+    })
+  const blankVisible = () =>
+    page.evaluate(() =>
+      ((window as any).frames_ as { o: number; page: number; pages: number }[]).filter(
+        (f) => f.o > 0.05 && (f.page < 1 || f.page > f.pages - 2),
+      ).length,
+    )
+
+  await record()
+  await page.touchscreen.tap(box.width * 0.1, box.height / 2)
+  await page.waitForTimeout(1300)
+  const back = await state()
+  expect(back.index).toBeLessThan(start.index)
+  expect(back.page).toBe(back.pages - 2)
+  expect(await blankVisible()).toBe(0)
+
+  await record()
+  await page.touchscreen.tap(box.width * 0.8, box.height / 2)
+  await page.waitForTimeout(1300)
+  const forward = await state()
+  expect(forward.index).toBe(start.index)
+  expect(forward.page).toBe(1)
+  expect(await blankVisible()).toBe(0)
+})
+
 test('mouse clicks on the right go forward, on the left go back', async ({ page }) => {
   await openBook(page, 'Pride and Prejudice')
   const box = (await page.getByTestId('reader').boundingBox())!
