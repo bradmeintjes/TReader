@@ -15,6 +15,8 @@ export interface BookRecord {
   file: string
   /** Cover thumbnail (JPEG), if the book has one. */
   cover?: Blob
+  /** Where the cover came from: the book file, or an image the reader picked. */
+  coverSource?: 'file' | 'custom'
   addedAt: number
   openedAt?: number
   /** 0..1 */

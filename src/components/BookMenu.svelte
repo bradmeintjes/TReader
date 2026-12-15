@@ -5,6 +5,7 @@
   import type { BookRecord } from '../lib/db'
   import { formatSize } from '../lib/formats'
   import { library } from '../lib/library.svelte'
+  import { nav } from '../lib/nav.svelte'
 
   let {
     book,
@@ -83,6 +84,16 @@
     <button class="item" onclick={() => (details = true)}>
       <Icon name="info" stroke={1.9} />
       Book details
+    </button>
+    <button
+      class="item"
+      onclick={() => {
+        const bookId = book.id
+        onclose()
+        nav.go({ name: 'edit', bookId })
+      }}>
+      <Icon name="pencil" stroke={1.9} />
+      Edit details
     </button>
     <button class="item danger" onclick={remove}>
       <Icon name="trash" stroke={1.9} />

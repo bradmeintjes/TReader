@@ -145,6 +145,14 @@ export class Library {
     await this.update(id, patch)
   }
 
+  /** The details as the book file has them, for "Reset to the file's details". */
+  async fileDetails(id: string): Promise<BookMeta | undefined> {
+    const b = this.get(id)
+    if (!b) return undefined
+    const bytes = await this.deps.files.read(b.file)
+    return withTimeout(this.deps.readMeta(new File([bytes as BlobPart], b.file)), 20_000)
+  }
+
   /** Fill in series and summaries for older books, one at a time, in the background. */
   async backfill() {
     for (const b of this.visible) {
