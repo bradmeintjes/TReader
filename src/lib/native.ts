@@ -2,7 +2,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 export interface DownloadsPlugin {
-  start(o: { id: string; url: string; title?: string; keepSharing?: boolean }): Promise<void>
+  /** skip: paths inside a torrent of books the library already has. */
+  start(o: { id: string; url: string; title?: string; keepSharing?: boolean; skip?: string[] }): Promise<void>
   /** Off stops seeding finished torrents straight away. */
   setKeepSharing(o: { on: boolean }): Promise<void>
   cancel(o: { id: string }): Promise<void>
@@ -13,10 +14,13 @@ export interface DownloadsPlugin {
   ): Promise<PluginListenerHandle>
   addListener(
     e: 'done',
-    fn: (d: { id: string; path?: string; name?: string; files?: { path: string; name: string }[] }) => void,
+    fn: (d: { id: string; path?: string; name?: string; files?: { path: string; name: string; source?: string }[] }) => void,
   ): Promise<PluginListenerHandle>
   /** Torrents: one book finished early; more are still downloading. */
-  addListener(e: 'file', fn: (d: { id: string; path: string; name: string }) => void): Promise<PluginListenerHandle>
+  addListener(
+    e: 'file',
+    fn: (d: { id: string; path: string; name: string; source?: string }) => void,
+  ): Promise<PluginListenerHandle>
   addListener(e: 'error', fn: (d: { id: string; message: string }) => void): Promise<PluginListenerHandle>
 }
 

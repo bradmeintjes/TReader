@@ -44,7 +44,7 @@ describe('linkHint', () => {
   })
 })
 
-import { torrentNote } from './links'
+import { finishedNote, torrentNote } from './links'
 
 describe('torrentNote', () => {
   it('says what the torrent holds and how much is in the library', () => {
@@ -52,5 +52,17 @@ describe('torrentNote', () => {
     expect(torrentNote(1, 0, null)).toBe('1 book · Starting…')
     expect(torrentNote(5, 0, '12%')).toBe('5 books · 12%')
     expect(torrentNote(5, 2, '47%')).toBe('2 of 5 books added · 47%')
+  })
+})
+
+describe('finishedNote', () => {
+  it('says how much of a finished torrent is in the library', () => {
+    expect(finishedNote(15, 15)).toBe('All 15 books in library')
+    expect(finishedNote(15, 12)).toBe('12 of 15 in library')
+    expect(finishedNote(1, 1)).toBe('In your library')
+    expect(finishedNote(1, 0)).toBe('Not in your library')
+  })
+  it('never counts past the torrent', () => {
+    expect(torrentNote(5, 9, '10%')).toBe('5 of 5 books added · 10%')
   })
 })

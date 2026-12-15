@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deliver, finishedMessage, visiblyMoved } from './downloads.svelte'
+import { deliver, finishedMessage, inLibrary, skipSources, visiblyMoved } from './downloads.svelte'
 
 describe('finishedMessage', () => {
   const b = (title: string, duplicate = false) => ({ title, duplicate })
@@ -32,5 +32,28 @@ describe('visiblyMoved', () => {
     expect(visiblyMoved(0.1, 0.101)).toBe(false)
     expect(visiblyMoved(0.1, 0.106)).toBe(true)
     expect(visiblyMoved(0.999, 1)).toBe(true)
+  })
+})
+
+describe('finished torrents', () => {
+  const list = [
+    { id: 'a', duplicate: false, source: 'Set/a.epub' },
+    { id: 'b', duplicate: false, source: 'Set/b.epub' },
+    { id: 'c', duplicate: true },
+  ]
+  const has = (id: string) => id !== 'b'
+
+  it('counts the delivered books still in the library', () => {
+    expect(inLibrary(list, has)).toBe(2)
+    expect(inLibrary(undefined, has)).toBe(0)
+  })
+
+  it('skips only books that are still there and whose file it knows', () => {
+    expect(skipSources(list, has)).toEqual(['Set/a.epub'])
+  })
+
+  it('learns the source of a book it already counted', () => {
+    const next = deliver([{ id: 'c', duplicate: true }], 'c', false, 'Set/c.epub')
+    expect(next).toEqual([{ id: 'c', duplicate: true, source: 'Set/c.epub' }])
   })
 })
