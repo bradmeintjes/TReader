@@ -6,6 +6,7 @@
   import SearchSheet from '../components/SearchSheet.svelte'
   import HighlightToolbar from '../components/HighlightToolbar.svelte'
   import NoteSheet from '../components/NoteSheet.svelte'
+  import LookupCard from '../components/LookupCard.svelte'
   import { controls } from '../lib/controls'
   import {
     bookmarks as marksDb,
@@ -29,6 +30,10 @@
   let host: HTMLDivElement
   let tracker = $state(false)
   let sheet = $state<'aa' | 'search' | null>(null)
+  /** The search sheet's starting query (from the dictionary's "In this book"). */
+  let searchFor = $state('')
+  /** The selection being looked up in the dictionary. */
+  let lookingUp = $state<{ cfi: string; text: string } | null>(null)
   let stopVolume: (() => void) | null = null
   let marks = $state<BookmarkRecord[]>([])
   let book = $derived(library.get(bookId))
@@ -93,7 +98,7 @@
   function onSelectionChange() {
     clearTimeout(selTimer)
     selTimer = setTimeout(() => {
-      if (editing) return
+      if (editing || lookingUp) return
       selected = session.selection()
     }, 250)
   }
@@ -142,6 +147,26 @@
     endSelection()
   }
 
+  function lookUpSelection() {
+    if (!selected) return
+    lookingUp = { cfi: selected.cfi, text: selected.text }
+    endSelection()
+  }
+
+  async function highlightLookup() {
+    if (!lookingUp) return
+    const sel = lookingUp
+    lookingUp = null
+    if (!highlights.some((h) => h.cfi === sel.cfi)) await putHighlight(draftFor(sel, 'yellow'))
+  }
+
+  function searchLookup() {
+    if (!lookingUp) return
+    searchFor = lookingUp.text
+    lookingUp = null
+    sheet = 'search'
+  }
+
   async function copySelection() {
     if (!selected) return
     const text = selected.text
@@ -171,13 +196,13 @@
 
   session.onAnnotationTap((cfi) => {
     const h = highlights.find((x) => x.cfi === cfi)
-    if (!h || tracker || sheet) return
+    if (!h || tracker || sheet || lookingUp) return
     endSelection()
     editing = { h, saved: true }
   })
 
   function onKey(e: KeyboardEvent) {
-    if (tracker || sheet || editing) return
+    if (tracker || sheet || editing || lookingUp) return
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') void session.prev()
     else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') void session.next()
   }
@@ -307,7 +332,7 @@
     window.addEventListener('keydown', onKey)
     void controls.setKeepAwake(true)
     void controls.onVolumeKey((dir) => {
-      if (tracker || sheet || editing) return
+      if (tracker || sheet || editing || lookingUp) return
       void (dir === 'next' ? session.next() : session.prev())
     }).then((stop) => (stopVolume = stop))
   })
@@ -437,22 +462,34 @@
 {:else if sheet === 'search'}
   <SearchSheet
     {session}
+    initial={searchFor}
     onclose={() => {
       session.clearSearch()
+      searchFor = ''
       sheet = null
     }}
     ongo={(cfi) => {
       sheet = null
+      searchFor = ''
       void session.goTo(cfi)
     }} />
 {/if}
 
-{#if selected && !tracker && !sheet && !editing}
+{#if lookingUp}
+  <LookupCard
+    word={lookingUp.text}
+    onhighlight={highlightLookup}
+    onsearch={searchLookup}
+    onclose={() => (lookingUp = null)} />
+{/if}
+
+{#if selected && !tracker && !sheet && !editing && !lookingUp}
   <HighlightToolbar
     rect={selected.rect}
     current={selectedColor}
     oncolor={highlightSelection}
     onnote={noteForSelection}
+    onlookup={lookUpSelection}
     oncopy={copySelection} />
 {/if}
 

@@ -1,0 +1,6 @@
+  1 Demo subset of WordNet 3.1. WordNet Release 3.1 (c) 2011 Princeton University.
+00000083 02 r 02 well 0 good 0 002 ;u 06318142 n 0000 ! 00011978 r 0101 | (often used as a combining form) in a good or proper or satisfactory manner or to a high standard (`good' is a nonstandard dialectal variant for `well'); "the children behaved well"; "a task well done"; "the party went well"; "he slept well"; "a well-argued thesis"; "a well-seasoned dish"; "a well-planned party"; "the baby can walk pretty good"  
+00000506 02 r 03 dreadfully 0 awfully 1 horribly 0 003 \ 00195081 a 0304 \ 00195400 a 0201 \ 00195400 a 0106 | of a dreadful kind; "there was a dreadfully bloody accident on the road this morning"  
+00000705 02 r 03 thoroughly 1 soundly 0 good 1 003 ;u 07089193 n 0000 \ 00525986 a 0201 \ 00524524 a 0102 | completely and absolutely (`good' is sometimes used informally for `thoroughly'); "he was soundly defeated"; "we beat him good"  
+00000943 02 r 01 universally 0 000 | everywhere; "people universally agree on this"  
+00001029 02 r 02 dismally 0 dreadfully 1 001 \ 01130122 a 0204 | in a dreadful manner; "as he looks at the mess he has left behind he must wonder how the Brits so often managed to succeed in the kind of situation where he has so dismally failed"  

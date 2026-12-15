@@ -5,22 +5,29 @@
   import { nav } from '../lib/nav.svelte'
   import type { ReaderSession, SearchHit } from '../lib/reader/session.svelte'
 
-  let { session, onclose, ongo }: { session: ReaderSession; onclose: () => void; ongo: (cfi: string) => void } =
-    $props()
+  let {
+    session,
+    initial = '',
+    onclose,
+    ongo,
+  }: { session: ReaderSession; initial?: string; onclose: () => void; ongo: (cfi: string) => void } = $props()
 
-  let query = $state('')
+  // svelte-ignore state_referenced_locally
+  let query = $state(initial)
   let hits = $state<SearchHit[]>([])
   let searching = $state(false)
   let searched = $state('')
   let input: HTMLInputElement
 
   onMount(() => {
-    input.focus()
+    // From the dictionary's "In this book": search straight away.
+    if (initial) void run()
+    else input.focus()
     return nav.pushOverlay(() => onclose())
   })
 
-  async function run(e: SubmitEvent) {
-    e.preventDefault()
+  async function run(e?: SubmitEvent) {
+    e?.preventDefault()
     const q = query.trim()
     if (q.length < 2) return
     hits = []

@@ -8,6 +8,7 @@
     current,
     oncolor,
     onnote,
+    onlookup,
     oncopy,
   }: {
     /** The selection, in screen coordinates. */
@@ -16,10 +17,11 @@
     current?: HighlightColor
     oncolor: (c: HighlightColor) => void
     onnote: () => void
+    onlookup: () => void
     oncopy: () => void
   } = $props()
 
-  const W = 300
+  const W = Math.min(340, window.innerWidth - 24)
   const H = 52
   // Above the selection when there is room under the top bar, else below it.
   let above = $derived(rect.top - H - 14 > 70)
@@ -52,6 +54,7 @@
   </div>
   <span class="sep"></span>
   <button class="act" onclick={onnote}><Icon name="note" size={16} stroke={1.8} />Note</button>
+  <button class="act" onclick={onlookup}><Icon name="lookup" size={16} stroke={1.8} />Look up</button>
   <button class="act" onclick={oncopy}><Icon name="copy" size={16} stroke={1.8} />Copy</button>
 </div>
 
@@ -86,7 +89,7 @@
   }
   .swatches {
     display: flex;
-    gap: 8px;
+    gap: 7px;
     padding-left: 2px;
   }
   .swatch {
