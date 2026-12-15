@@ -35,17 +35,70 @@ test('EPUB opens at the text, turns pages, and reopens at the same place', async
   await expect(pageOf(page)).toHaveText(new RegExp(`^${later} of`))
 })
 
-test('tapping the right of the page goes forward, the left goes back', async ({ page }) => {
+/** The renderer's scroll offset, in pixels; one screen page is the reader width. */
+const offset = (page: Page) =>
+  page.evaluate(() => Math.round((document.querySelector('foliate-view') as any).renderer.start as number))
+
+async function settle(page: Page) {
+  let last = -1
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(150)
+    const now = await offset(page)
+    if (now === last) return now
+    last = now
+  }
+  return last
+}
+
+test('each tap turns exactly one page and stays there', async ({ page }) => {
   await openBook(page, 'Pride and Prejudice')
   const box = (await page.getByTestId('reader').boundingBox())!
-  const start = await pageNum(page)
-  await turnUntilPast(page, start, () => page.mouse.click(box.width * 0.8, box.height / 2))
-  const forward = await pageNum(page)
-  for (let i = 0; i < 12 && (await pageNum(page)) >= forward; i++) {
-    await page.mouse.click(box.width * 0.1, box.height / 2)
-    await page.waitForTimeout(250)
+  let at = await settle(page)
+  const seen = [at]
+  for (let i = 0; i < 3; i++) {
+    await page.touchscreen.tap(box.width * 0.8, box.height / 2)
+    const next = await settle(page)
+    expect(next).toBeGreaterThan(at)
+    seen.push(next)
+    at = next
   }
-  expect(await pageNum(page)).toBeLessThan(forward)
+  // Even steps: one screen page per tap, never a bounce back.
+  const steps = seen.slice(1).map((v, i) => v - seen[i])
+  for (const s of steps) expect(Math.abs(s - steps[0])).toBeLessThan(4)
+
+  await page.touchscreen.tap(box.width * 0.1, box.height / 2)
+  expect(await settle(page)).toBe(seen[2])
+})
+
+test('a swipe inside the text turns the page', async ({ page }) => {
+  await openBook(page, 'Pride and Prejudice')
+  const box = (await page.getByTestId('reader').boundingBox())!
+  const before = await settle(page)
+  const cdp = await page.context().newCDPSession(page)
+  const y = box.height / 2
+  const touch = (type: string, x: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    })
+  await touch('touchStart', box.width * 0.85)
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', box.width * (0.85 - i * 0.08))
+    await page.waitForTimeout(16)
+  }
+  await touch('touchEnd', box.width * 0.2)
+  expect(await settle(page)).toBeGreaterThan(before)
+})
+
+test('mouse clicks on the right go forward, on the left go back', async ({ page }) => {
+  await openBook(page, 'Pride and Prejudice')
+  const box = (await page.getByTestId('reader').boundingBox())!
+  const start = await settle(page)
+  await page.mouse.click(box.width * 0.8, box.height / 2)
+  const forward = await settle(page)
+  expect(forward).toBeGreaterThan(start)
+  await page.mouse.click(box.width * 0.1, box.height / 2)
+  expect(await settle(page)).toBe(start)
 })
 
 test('tracker: Contents jumps to a chapter, outside tap closes it', async ({ page }) => {
