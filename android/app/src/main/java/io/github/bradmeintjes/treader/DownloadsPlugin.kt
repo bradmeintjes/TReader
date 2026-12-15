@@ -30,8 +30,11 @@ class DownloadsPlugin : Plugin(), TorrentEngine.Listener {
 
     // Torrent events share the same names and shapes as direct downloads.
     private var lastNotify = 0L
-    override fun onProgress(id: String, title: String, received: Long, total: Long) {
-        emit("progress", JSObject().put("id", id).put("received", received).put("total", total).put("title", title))
+    override fun onProgress(id: String, title: String, received: Long, total: Long, books: Int) {
+        emit(
+            "progress",
+            JSObject().put("id", id).put("received", received).put("total", total).put("title", title).put("books", books),
+        )
         val now = System.currentTimeMillis()
         if (now - lastNotify > 1000) {
             lastNotify = now
@@ -39,8 +42,16 @@ class DownloadsPlugin : Plugin(), TorrentEngine.Listener {
         }
     }
 
-    override fun onDone(id: String, path: String, name: String) {
-        emit("done", JSObject().put("id", id).put("path", path).put("name", name))
+    override fun onFile(id: String, path: String, name: String) {
+        emit("file", JSObject().put("id", id).put("path", path).put("name", name))
+    }
+
+    override fun onDone(id: String, files: List<Pair<String, String>>) {
+        val list = com.getcapacitor.JSArray()
+        for ((path, name) in files) list.put(JSObject().put("path", path).put("name", name))
+        val data = JSObject().put("id", id).put("files", list)
+        files.firstOrNull()?.let { (path, name) -> data.put("path", path).put("name", name) }
+        emit("done", data)
     }
 
     override fun onError(id: String, message: String) {

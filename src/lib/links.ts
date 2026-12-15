@@ -45,7 +45,18 @@ export function parseLink(input: string): LinkInfo | null {
 export function linkHint(input: string): { ok: boolean; message: string } {
   if (!input.trim()) return { ok: false, message: '' }
   const info = parseLink(input)
-  if (info?.kind === 'magnet') return { ok: true, message: 'Magnet link: only the book file will be downloaded.' }
+  if (info?.kind === 'magnet') return { ok: true, message: 'Magnet link: only the ebooks in it will be downloaded.' }
   if (info?.kind === 'http' && info.format) return { ok: true, message: `Direct download, ${info.format.toUpperCase()} file.` }
   return { ok: false, message: 'Use a magnet link or a link to an EPUB, PDF, MOBI, AZW3, FB2 or CBZ file.' }
+}
+
+/**
+ * The Downloads row for a torrent: "Finding peers…" until the metadata arrives, then
+ * "5 books · 12%" and "2 of 5 books added · 47%" as books land in the library.
+ */
+export function torrentNote(books: number | undefined, added: number | undefined, pct: string | null): string {
+  if (!books) return 'Finding peers…'
+  const count = books === 1 ? '1 book' : `${books} books`
+  const head = books > 1 && added ? `${added} of ${count} added` : count
+  return `${head} · ${pct ?? 'Starting…'}`
 }

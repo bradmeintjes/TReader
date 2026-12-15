@@ -22,22 +22,56 @@ export class Downloads {
     this.started = true
     this.items = (await (await db()).getAll('downloads')).sort((a, b) => a.createdAt - b.createdAt)
     if (isNative) {
-      await nativeDownloads.addListener('progress', ({ id, received, total, title }) =>
-        this.progress(id, total > 0 ? received / total : 0, title),
+      await nativeDownloads.addListener('progress', ({ id, received, total, title, books }) =>
+        this.progress(id, total > 0 ? received / total : 0, title, books),
       )
-      await nativeDownloads.addListener('done', ({ id, path, name }) => void this.finishNative(id, path, name))
+      await nativeDownloads.addListener('file', ({ id, path, name }) =>
+        this.inOrder(id, () => this.importEarly(id, path, name)),
+      )
+      await nativeDownloads.addListener('done', ({ id, path, name, files }) =>
+        this.inOrder(id, () => this.finishNative(id, files ?? (path && name ? [{ path, name }] : []))),
+      )
       await nativeDownloads.addListener('error', ({ id, message }) => void this.fail(id, message))
     }
     // Downloads cut off by the app closing start again.
     for (const d of this.items) if (d.status === 'running' || d.status === 'queued') void this.run(d)
   }
 
-  /** Torrents report their real name once the metadata arrives; keep it. */
-  private async progress(id: string, progress: number, title?: string) {
+  /** Torrents report their real name and book count once the metadata arrives; keep them. */
+  private async progress(id: string, progress: number, title?: string, books?: number) {
     const d = this.items.find((x) => x.id === id)
     if (!d) return
     const rename = !!title && title !== d.title
-    await this.patch(id, { status: 'running', progress, ...(rename ? { title } : {}) }, rename)
+    const counted = !!books && books !== d.books
+    const patch: Partial<DownloadRecord> = { status: 'running', progress }
+    if (rename) patch.title = title
+    if (counted) patch.books = books
+    await this.patch(id, patch, rename || counted)
+  }
+
+  /** Books a torrent has already delivered, for the final message. */
+  private early = new Map<string, { title: string; duplicate: boolean }[]>()
+  private queues = new Map<string, Promise<void>>()
+
+  /** Run one download's events one after another, so cleanup never races an import. */
+  private inOrder(id: string, work: () => Promise<void>) {
+    const next = (this.queues.get(id) ?? Promise.resolve()).then(work, work)
+    this.queues.set(id, next.catch(() => {}))
+  }
+
+  /** A torrent with several books hands each one over as soon as it is complete. */
+  private async importEarly(id: string, path: string, name: string) {
+    try {
+      const r = await library.importFile(await readNativeFile(path, name))
+      if (!('book' in r)) return
+      const list = this.early.get(id) ?? []
+      list.push({ title: r.book.title, duplicate: r.status === 'duplicate' })
+      this.early.set(id, list)
+      const d = this.items.find((x) => x.id === id)
+      if (d) await this.patch(id, { added: (d.added ?? 0) + 1 })
+    } catch {
+      // The final step reports anything that went wrong.
+    }
   }
 
   private async save(d: DownloadRecord) {
@@ -78,7 +112,8 @@ export class Downloads {
   async retry(id: string) {
     const d = this.items.find((x) => x.id === id)
     if (!d) return
-    await this.patch(id, { status: 'queued', progress: 0, error: undefined })
+    this.early.delete(id)
+    await this.patch(id, { status: 'queued', progress: 0, error: undefined, added: 0 })
     void this.run(d)
   }
 
@@ -123,9 +158,12 @@ export class Downloads {
     }
   }
 
-  private async finishNative(id: string, path: string, name: string) {
+  /** A direct link brings one file; a torrent brings every book it holds. */
+  private async finishNative(id: string, files: { path: string; name: string }[]) {
     try {
-      await this.finish(id, await readNativeFile(path, name))
+      const read: File[] = []
+      for (const f of files) read.push(await readNativeFile(f.path, f.name))
+      await this.finish(id, read)
     } catch {
       await this.fail(id, 'Download failed')
     } finally {
@@ -133,20 +171,38 @@ export class Downloads {
     }
   }
 
-  private async finish(id: string, file: File) {
-    const r = await library.importFile(file)
-    if (!('book' in r)) {
+  private async finish(id: string, files: File | File[]) {
+    const results = await library.importFiles(Array.isArray(files) ? files : [files])
+    const books = [
+      ...(this.early.get(id) ?? []),
+      ...results.flatMap((r) => ('book' in r ? [{ title: r.book.title, duplicate: r.status === 'duplicate' }] : [])),
+    ]
+    this.early.delete(id)
+    if (!books.length) {
       await this.fail(id, 'No valid book file')
       return
     }
     this.items = this.items.filter((x) => x.id !== id)
     await (await db()).delete('downloads', id)
-    toast.show(r.status === 'duplicate' ? `${r.book.title} is already in your library.` : `${r.book.title} is in your library.`)
+    toast.show(finishedMessage(books))
   }
 
   private async fail(id: string, message: string) {
     await this.patch(id, { status: 'failed', error: message })
   }
+}
+
+/** "Emma is in your library." or "3 books are in your library." */
+export function finishedMessage(books: { title: string; duplicate: boolean }[]): string {
+  if (books.length === 1) {
+    const [b] = books
+    return b.duplicate ? `${b.title} is already in your library.` : `${b.title} is in your library.`
+  }
+  const added = books.filter((b) => !b.duplicate).length
+  const dupes = books.length - added
+  if (!added) return `All ${dupes} books are already in your library.`
+  const head = added === 1 ? '1 book is in your library.' : `${added} books are in your library.`
+  return dupes ? `${head} ${dupes} ${dupes === 1 ? 'was' : 'were'} already there.` : head
 }
 
 export const downloads = new Downloads()

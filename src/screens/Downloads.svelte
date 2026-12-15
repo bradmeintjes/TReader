@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { torrentNote } from '../lib/links'
   import AddSheet from '../components/AddSheet.svelte'
   import Icon from '../components/Icon.svelte'
   import ScreenHeader from '../components/ScreenHeader.svelte'
@@ -7,12 +8,12 @@
 
   let adding = $state(false)
 
-  const note = (d: (typeof downloads.items)[number]) =>
-    d.status === 'failed'
-      ? (d.error ?? 'Download failed')
-      : d.status === 'queued' || d.progress === 0
-        ? d.kind === 'magnet' ? 'Finding peers…' : 'Starting…'
-        : `${Math.round(d.progress * 100)}%`
+  const note = (d: (typeof downloads.items)[number]) => {
+    if (d.status === 'failed') return d.error ?? 'Download failed'
+    const pct = d.status === 'queued' || d.progress === 0 ? null : `${Math.round(d.progress * 100)}%`
+    if (d.kind !== 'magnet') return pct ?? 'Starting…'
+    return torrentNote(d.books, d.added, pct)
+  }
 </script>
 
 <div class="screen downloads">

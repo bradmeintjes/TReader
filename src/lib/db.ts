@@ -49,6 +49,9 @@ export interface DownloadRecord {
   progress: number
   error?: string
   createdAt: number
+  /** Torrents: how many ebooks it holds, and how many are in the library so far. */
+  books?: number
+  added?: number
 }
 
 interface TReaderDB extends DBSchema {
