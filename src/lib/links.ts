@@ -50,6 +50,13 @@ export function linkHint(input: string): { ok: boolean; message: string } {
   return { ok: false, message: 'Use a magnet link or a link to an EPUB, PDF, MOBI, AZW3, FB2 or CBZ file.' }
 }
 
+/** A finished torrent's row: "All 15 books in library" or "12 of 15 in library". */
+export function finishedNote(books: number, have: number): string {
+  if (books <= 1) return have ? 'In your library' : 'Not in your library'
+  if (have >= books) return `All ${books} books in library`
+  return `${have} of ${books} in library`
+}
+
 /**
  * The Downloads row for a torrent: "Finding peers…" until the metadata arrives, then
  * "5 books · 12%" and "2 of 5 books added · 47%" as books land in the library.
@@ -57,6 +64,6 @@ export function linkHint(input: string): { ok: boolean; message: string } {
 export function torrentNote(books: number | undefined, added: number | undefined, pct: string | null): string {
   if (!books) return 'Finding peers…'
   const count = books === 1 ? '1 book' : `${books} books`
-  const head = books > 1 && added ? `${added} of ${count} added` : count
+  const head = books > 1 && added ? `${Math.min(added, books)} of ${count} added` : count
   return `${head} · ${pct ?? 'Starting…'}`
 }

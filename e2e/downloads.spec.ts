@@ -82,3 +82,74 @@ test('a magnet link in the web build explains torrents need the Android app', as
   await sheet.getByRole('button', { name: 'Download book' }).click()
   await expect(page.getByTestId('download-row')).toContainText('Torrents need the Android app')
 })
+
+/** Put a finished torrent that delivered both demo books into the database, then reload. */
+async function seedFinishedTorrent(page: import('@playwright/test').Page, books: number) {
+  await page.evaluate(
+    (books) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('treader')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const keys = db.transaction('books').objectStore('books').getAllKeys()
+          keys.onsuccess = () => {
+            const ids = keys.result as string[]
+            const tx = db.transaction('downloads', 'readwrite')
+            tx.objectStore('downloads').put({
+              id: 't1',
+              kind: 'magnet',
+              url: 'magnet:?xt=urn:btih:5a8ce26e8a19a877d8ccc927fcc18e34e1f5ff67&dn=Classics',
+              title: 'Classics collection',
+              status: 'done',
+              progress: 1,
+              createdAt: 1,
+              finishedAt: 2,
+              books,
+              delivered: ids.map((id, i) => ({ id, duplicate: false, source: `Classics/${i}.epub` })),
+            })
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onerror = () => reject(tx.error)
+          }
+        }
+      }),
+    books,
+  )
+  await page.reload()
+  await page.getByRole('button', { name: 'Downloads' }).tap()
+}
+
+test('a finished torrent stays under Finished and syncs only when books are missing', async ({ page }) => {
+  await seedFinishedTorrent(page, 3)
+  const row = page.getByTestId('finished-row')
+  await expect(page.getByRole('heading', { name: 'FINISHED' })).toBeVisible()
+  await expect(row).toContainText('Classics collection')
+  await expect(row).toContainText('2 of 3 in library')
+  await expect(page.getByText('Nothing downloading.')).toBeHidden()
+
+  // One book is missing, so Sync fetches again (the web build can't run torrents).
+  await row.getByRole('button', { name: 'Sync Classics collection' }).tap()
+  await expect(page.getByTestId('download-row')).toContainText('Torrents need the Android app')
+  await expect(row).toHaveCount(0)
+})
+
+test('syncing a complete torrent says so; Forget removes it and keeps the books', async ({ page }) => {
+  await seedFinishedTorrent(page, 2)
+  const row = page.getByTestId('finished-row')
+  await expect(row).toContainText('All 2 books in library')
+  await row.getByRole('button', { name: 'Sync Classics collection' }).tap()
+  await expect(page.getByRole('status')).toHaveText('All 2 books are already in your library.')
+  await expect(row).toContainText('All 2 books in library')
+
+  await page.getByRole('button', { name: 'Back to library' }).tap()
+  await expect(page.locator('.grid').getByRole('button')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Downloads' }).tap()
+  await row.getByRole('button', { name: 'Forget Classics collection' }).tap()
+  await expect(row).toHaveCount(0)
+  await expect(page.getByText('Nothing downloading.')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to library' }).tap()
+  await expect(page.locator('.grid').getByRole('button')).toHaveCount(2)
+})

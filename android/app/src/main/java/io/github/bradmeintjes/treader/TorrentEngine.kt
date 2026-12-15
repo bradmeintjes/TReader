@@ -22,14 +22,16 @@ object TorrentEngine {
         /** [books] is how many ebooks the torrent holds (0 until the metadata arrives). */
         fun onProgress(id: String, title: String, received: Long, total: Long, books: Int)
         /** One book file finished while the rest of the torrent is still coming. */
-        fun onFile(id: String, path: String, name: String)
+        fun onFile(id: String, file: BookFile)
         /** The torrent finished; [files] are the books not already sent through onFile. */
-        fun onDone(id: String, files: List<Pair<String, String>>)
+        fun onDone(id: String, files: List<BookFile>)
         fun onError(id: String, message: String)
         fun onIdle()
     }
 
-    private class Job(val id: String, val magnet: String, var title: String, val keepSharing: Boolean) {
+    private class Job(
+        val id: String, val magnet: String, var title: String, val keepSharing: Boolean, val skip: Set<String>,
+    ) {
         @Volatile var cancelled = false
         @Volatile var handle: TorrentHandle? = null
         @Volatile var progress = 0.0
@@ -67,9 +69,13 @@ object TorrentEngine {
         .setInteger(settings_pack.int_types.aio_threads.swigValue(), 2)
         .setInteger(settings_pack.int_types.hashing_threads.swigValue(), 1)
 
-    fun start(context: Context, id: String, magnet: String, title: String, keepSharing: Boolean = false) {
+    /** [skip]: paths inside the torrent of books the library already has (a sync fetches the rest). */
+    fun start(
+        context: Context, id: String, magnet: String, title: String,
+        keepSharing: Boolean = false, skip: Set<String> = emptySet(),
+    ) {
         if (jobs.containsKey(id)) return
-        val job = Job(id, magnet, title, keepSharing)
+        val job = Job(id, magnet, title, keepSharing, skip)
         jobs[id] = job
         val root = File(context.cacheDir, "torrents/$id")
         val out = File(context.cacheDir, "downloads/$id")
@@ -122,11 +128,19 @@ object TorrentEngine {
             val info = TorrentInfo.bdecode(meta)
             val files = info.files()
             val candidates = (0 until files.numFiles()).map { BookPicker.Candidate(files.filePath(it), files.fileSize(it)) }
-            val wanted = BookPicker.chooseAll(candidates)
-            if (wanted.isEmpty()) throw TorrentError("No valid book file")
+            val all = BookPicker.chooseAll(candidates)
+            if (all.isEmpty()) throw TorrentError("No valid book file")
+            val wanted = all.filter { files.filePath(it) !in job.skip }
+            job.title = info.name().ifBlank { job.title }
+            if (wanted.isEmpty()) {
+                // Every book is already in the library: nothing to fetch.
+                listener?.onProgress(job.id, job.title, 1, 1, all.size)
+                finish(job)
+                listener?.onDone(job.id, emptyList())
+                return
+            }
             val size = wanted.sumOf { files.fileSize(it) }
             if (root.usableSpace < size + 20L * 1024 * 1024) throw TorrentError("Not enough storage")
-            job.title = info.name().ifBlank { job.title }
 
             val chosen = wanted.toSet()
             val priorities = Array(files.numFiles()) { if (it in chosen) Priority.DEFAULT else Priority.IGNORE }
@@ -152,7 +166,7 @@ object TorrentEngine {
                 val progress = handle.fileProgress()
                 val done = wanted.sumOf { progress.getOrElse(it) { 0L } }
                 job.progress = if (size > 0) done.toDouble() / size else 0.0
-                listener?.onProgress(job.id, job.title, done, size, wanted.size)
+                listener?.onProgress(job.id, job.title, done, size, all.size)
                 if (done >= size) break
                 // Hand over each book as soon as its own file is complete.
                 if (wanted.size > 1) {
@@ -163,7 +177,7 @@ object TorrentEngine {
                         val dest = File(out, names[i])
                         File(root, files.filePath(index)).copyTo(dest, overwrite = true)
                         sent += i
-                        listener?.onFile(job.id, dest.absolutePath, names[i])
+                        listener?.onFile(job.id, BookFile(dest.absolutePath, names[i], files.filePath(index)))
                     }
                 }
                 val st = handle.status()
@@ -191,7 +205,7 @@ object TorrentEngine {
                 val src = File(root, files.filePath(index))
                 val dest = File(out, names[i])
                 if (job.keepSharing || !src.renameTo(dest)) src.copyTo(dest, overwrite = true)
-                dest.absolutePath to names[i]
+                BookFile(dest.absolutePath, names[i], files.filePath(index))
             }
             if (job.keepSharing) seeding[job.id] = handle to root
             finish(job)
@@ -215,6 +229,9 @@ object TorrentEngine {
 }
 
 class TorrentError(message: String) : Exception(message)
+
+/** A finished book: where it was saved, its file name, and its path inside the torrent. */
+data class BookFile(val path: String, val name: String, val source: String)
 
 /** Chooses the book files in a torrent. */
 object BookPicker {

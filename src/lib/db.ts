@@ -52,12 +52,16 @@ export interface DownloadRecord {
   /** Torrents: how many ebooks it holds, and the books already in the library (each once). */
   books?: number
   delivered?: Delivered[]
+  /** When a torrent last finished; it then stays listed under Finished. */
+  finishedAt?: number
 }
 
 /** A book a download has put in the library; duplicate = it was there before. */
 export interface Delivered {
   id: string
   duplicate: boolean
+  /** Torrents: the book's path inside the torrent. */
+  source?: string
 }
 
 interface TReaderDB extends DBSchema {

@@ -7,6 +7,7 @@ export const icons = {
   plus: '<path d="M12 5v14M5 12h14"></path>',
   close: '<path d="M6 6l12 12M18 6L6 18"></path>',
   retry: '<path d="M20 12a8 8 0 1 1-2.3-5.6"></path><path d="M20 4v5h-5"></path>',
+  sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"></path><path d="M4 3v5h5"></path><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"></path><path d="M20 21v-5h-5"></path>',
   file: '<path d="M14 3H6v18h12V7z"></path><path d="M14 3v4h4"></path>',
   book: '<path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"></path>',
   check: '<path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0zM8 12l3 3 5-6"></path>',

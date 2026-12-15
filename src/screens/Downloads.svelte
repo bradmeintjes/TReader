@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { torrentNote } from '../lib/links'
+  import { finishedNote, torrentNote } from '../lib/links'
   import AddSheet from '../components/AddSheet.svelte'
   import Icon from '../components/Icon.svelte'
   import ScreenHeader from '../components/ScreenHeader.svelte'
@@ -12,7 +12,7 @@
     if (d.status === 'failed') return d.error ?? 'Download failed'
     const pct = d.status === 'queued' || d.progress === 0 ? null : `${Math.round(d.progress * 100)}%`
     if (d.kind !== 'magnet') return pct ?? 'Starting…'
-    return torrentNote(d.books, d.delivered?.length, pct)
+    return torrentNote(d.books, downloads.inLibrary(d), pct)
   }
 </script>
 
@@ -25,9 +25,9 @@
     {/snippet}
   </ScreenHeader>
 
-  {#if downloads.items.length}
+  {#if downloads.active.length}
     <div class="card-list">
-      {#each downloads.items as d, i (d.id)}
+      {#each downloads.active as d, i (d.id)}
         <div class="row" class:divided={i > 0} data-testid="download-row">
           <div class="main">
             <span class="title">{d.title}</span>
@@ -47,8 +47,29 @@
         </div>
       {/each}
     </div>
-  {:else}
+  {:else if !downloads.finished.length}
     <p class="empty muted">Nothing downloading.</p>
+  {/if}
+
+  {#if downloads.finished.length}
+    <h2>FINISHED</h2>
+    <div class="card-list">
+      {#each downloads.finished as d, i (d.id)}
+        {@const have = downloads.inLibrary(d)}
+        <div class="row" class:divided={i > 0} data-testid="finished-row">
+          <div class="main">
+            <span class="title">{d.title}</span>
+            <span class="note">{finishedNote(d.books ?? d.delivered?.length ?? 0, have)}</span>
+          </div>
+          <button class="icon retry" aria-label="Sync {d.title}" onclick={() => downloads.sync(d.id)}>
+            <Icon name="sync" size={18} />
+          </button>
+          <button class="icon" aria-label="Forget {d.title}" onclick={() => downloads.remove(d.id)}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      {/each}
+    </div>
   {/if}
 </div>
 
@@ -132,6 +153,14 @@
   .icon.retry {
     background: var(--ui-chip);
     color: var(--ui-text);
+  }
+  h2 {
+    margin: 12px 0 0;
+    padding: 0 4px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--ui-muted);
   }
   .empty {
     margin: 40px 0 0;

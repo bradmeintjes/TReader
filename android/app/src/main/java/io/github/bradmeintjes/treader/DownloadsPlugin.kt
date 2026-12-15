@@ -42,16 +42,16 @@ class DownloadsPlugin : Plugin(), TorrentEngine.Listener {
         }
     }
 
-    override fun onFile(id: String, path: String, name: String) {
-        emit("file", JSObject().put("id", id).put("path", path).put("name", name))
+    private fun JSObject.book(file: BookFile) = put("path", file.path).put("name", file.name).put("source", file.source)
+
+    override fun onFile(id: String, file: BookFile) {
+        emit("file", JSObject().put("id", id).book(file))
     }
 
-    override fun onDone(id: String, files: List<Pair<String, String>>) {
+    override fun onDone(id: String, files: List<BookFile>) {
         val list = com.getcapacitor.JSArray()
-        for ((path, name) in files) list.put(JSObject().put("path", path).put("name", name))
-        val data = JSObject().put("id", id).put("files", list)
-        files.firstOrNull()?.let { (path, name) -> data.put("path", path).put("name", name) }
-        emit("done", data)
+        for (file in files) list.put(JSObject().book(file))
+        emit("done", JSObject().put("id", id).put("files", list))
     }
 
     override fun onError(id: String, message: String) {
@@ -71,7 +71,8 @@ class DownloadsPlugin : Plugin(), TorrentEngine.Listener {
         if (url.startsWith("magnet:", ignoreCase = true)) {
             val title = call.getString("title") ?: "Downloading"
             askForNotifications()
-            TorrentEngine.start(context, id, url, title, call.getBoolean("keepSharing", false) == true)
+            val skip = call.getArray("skip")?.toList<String>()?.toSet() ?: emptySet()
+            TorrentEngine.start(context, id, url, title, call.getBoolean("keepSharing", false) == true, skip)
             TorrentService.ensureRunning(context)
         } else {
             running[id]?.cancel(true)
