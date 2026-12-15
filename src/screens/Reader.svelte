@@ -107,7 +107,33 @@
   }
 
   session.onRelocate(save)
+  /**
+   * foliate-js snaps to the nearest page on every touchend, animated. On a tap that runs
+   * alongside our own page turn and the two fight (the page flickers, then lands back where
+   * it was). So a touch that barely moved never reaches foliate's touchend; swipes still do.
+   */
+  function guardTaps(win: Window) {
+    let x = 0
+    let y = 0
+    let moved = false
+    const opts = { capture: true, passive: true }
+    win.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0]
+      x = t?.screenX ?? 0
+      y = t?.screenY ?? 0
+      moved = false
+    }, opts)
+    win.addEventListener('touchmove', (e) => {
+      const t = e.changedTouches[0]
+      if (t && Math.hypot(t.screenX - x, t.screenY - y) > 10) moved = true
+    }, opts)
+    win.addEventListener('touchend', (e) => {
+      if (!moved && e.touches.length === 0) e.stopPropagation()
+    }, opts)
+  }
+
   session.onLoad((doc) => {
+    if (doc.defaultView) guardTaps(doc.defaultView)
     doc.addEventListener('click', (e) => onDocClick(e, doc))
     doc.addEventListener('keydown', onKey)
   })
