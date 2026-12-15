@@ -1,4 +1,5 @@
 // Sorting, series and hiding finished books, driven by touch the way they're used on a phone.
+import { settingSaved } from './settings.ts'
 import { expect, test, type Page } from '@playwright/test'
 import path from 'node:path'
 import { longPress } from './touch.ts'
@@ -45,6 +46,7 @@ test('Sort changes the order, shows on the button and survives a reload', async 
   await sheet.getByRole('radio', { name: 'Author' }).tap()
   expect(await names(page)).toEqual(['Pride and Prejudice', 'The Tell-Tale Heart'])
 
+  await settingSaved(page, 'library.shelf', { sort: 'author' })
   await page.reload()
   await expect(page.getByRole('button', { name: 'Sort: Author' })).toBeVisible()
   expect(await names(page)).toEqual(['Pride and Prejudice', 'The Tell-Tale Heart'])
@@ -107,6 +109,7 @@ test('Group series off shows every book; search finds books inside a series', as
   await page.keyboard.press('Escape')
   await expect(cards(page)).toHaveCount(5)
   await expect(page.getByTestId('series-card')).toHaveCount(0)
+  await settingSaved(page, 'library.shelf', { groupSeries: false })
   await page.reload()
   await expect(cards(page)).toHaveCount(5)
 })

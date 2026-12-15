@@ -1,3 +1,4 @@
+import { settingSaved } from './settings.ts'
 import { expect, test } from '@playwright/test'
 import { drag } from './touch.ts'
 
@@ -38,6 +39,7 @@ test('dark mode switches from Settings and survives a reload', async ({ page }) 
   await expect(html).toHaveAttribute('data-theme', 'dark')
   await expect(html).toHaveCSS('background-color', 'rgb(13, 21, 18)')
 
+  await settingSaved(page, 'app.darkMode', 'on')
   await page.reload()
   await expect(html).toHaveAttribute('data-theme', 'dark')
 
@@ -72,6 +74,7 @@ test('colour theme changes from Settings and survives a reload', async ({ page }
   expect(await accent()).toBe('#1E2A44')
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(244, 241, 234)')
 
+  await settingSaved(page, 'app.palette', 'ink')
   await page.reload()
   expect(await accent()).toBe('#1E2A44')
   await page.getByRole('button', { name: 'Settings' }).tap()
