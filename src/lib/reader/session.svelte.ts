@@ -41,6 +41,12 @@ export interface FoliateView extends HTMLElement {
     setStyles?: (css: string) => void
     next: () => Promise<void>
     prev: () => Promise<void>
+    goTo?: (target: { index: number; anchor?: number }) => Promise<void>
+    getContents?: () => { index: number }[]
+    /** Paginated renderer only: current screen page and page count, padding pages included. */
+    page?: number
+    pages?: number
+    scrolled?: boolean
   }
   open(file: File): Promise<void>
   init(opts: { lastLocation?: string; showTextStart?: boolean }): Promise<void>
@@ -196,11 +202,54 @@ export class ReaderSession {
   }
 
   next() {
-    return this.view?.next()
+    return this.turn(1)
   }
 
   prev() {
-    return this.view?.prev()
+    return this.turn(-1)
+  }
+
+  private turning = false
+
+  /**
+   * Page turns. Inside a chapter foliate-js slides the page. At a chapter edge it would slide
+   * into a blank padding page, drop the old chapter and pop the new one in half-placed, which
+   * looks like flicker. There we fade out instead, load the next chapter at its first page (or
+   * the previous one at its last page) while hidden, and fade back in.
+   */
+  private async turn(dir: 1 | -1) {
+    const view = this.view
+    if (!view || this.turning) return
+    const target = this.chapterEdgeTarget(dir)
+    if (target === null) return dir === 1 ? view.next() : view.prev()
+    const r = view.renderer
+    const animated = r.hasAttribute('animated')
+    this.turning = true
+    try {
+      await fade(view, 1, 0, animated ? 110 : 0)
+      await r.goTo!({ index: target, anchor: dir === 1 ? 0 : 1 })
+      await nextFrames(2)
+      await fade(view, 0, 1, animated ? 150 : 0)
+    } finally {
+      view.style.opacity = ''
+      this.turning = false
+    }
+  }
+
+  /** The section to move to when this turn crosses a chapter edge, else null. */
+  private chapterEdgeTarget(dir: 1 | -1): number | null {
+    const view = this.view
+    const r = view?.renderer
+    if (!view || !r || this.fixed || r.scrolled || !r.goTo || r.page == null || r.pages == null) return null
+    const atEdge = dir === 1 ? r.page >= r.pages - 2 : r.page <= 1
+    if (!atEdge) return null
+    const current = r.getContents?.()[0]?.index
+    if (current == null) return null
+    const sections = view.book.sections
+    for (let i = current + dir; i >= 0 && i < sections.length; i += dir) {
+      if (sections[i].linear !== 'no') return i
+    }
+    return null
   }
 
   async goToPage(page: number) {
@@ -251,4 +300,18 @@ export class ReaderSession {
     this.view?.remove()
     this.view = null
   }
+}
+
+function nextFrames(n: number): Promise<void> {
+  return new Promise((resolve) => {
+    const step = () => (--n <= 0 ? resolve() : requestAnimationFrame(step))
+    requestAnimationFrame(step)
+  })
+}
+
+async function fade(el: HTMLElement, from: number, to: number, ms: number) {
+  if (ms > 0 && el.animate) {
+    await el.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing: 'ease-out' }).finished.catch(() => {})
+  }
+  el.style.opacity = String(to)
 }
