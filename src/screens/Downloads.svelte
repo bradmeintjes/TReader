@@ -12,7 +12,7 @@
     if (d.status === 'failed') return d.error ?? 'Download failed'
     const pct = d.status === 'queued' || d.progress === 0 ? null : `${Math.round(d.progress * 100)}%`
     if (d.kind !== 'magnet') return pct ?? 'Starting…'
-    return torrentNote(d.books, d.added, pct)
+    return torrentNote(d.books, d.delivered?.length, pct)
   }
 </script>
 

@@ -3,16 +3,19 @@ package io.github.bradmeintjes.treader
 import android.content.Context
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionManager
+import org.libtorrent4j.SessionParams
+import org.libtorrent4j.SettingsPack
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
+import org.libtorrent4j.swig.settings_pack
 import org.libtorrent4j.swig.torrent_flags_t
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * libtorrent4j session for magnet links. For each job: fetch the metadata, pick the one
- * book file, download only that file, move it out, then drop the torrent and its data.
+ * libtorrent4j session for magnet links. For each job: fetch the metadata, pick every book
+ * file, download only those, hand each one over, then drop the torrent and its data.
  */
 object TorrentEngine {
     interface Listener {
@@ -52,7 +55,17 @@ object TorrentEngine {
 
     @Synchronized
     private fun session(): SessionManager =
-        session ?: SessionManager(false).also { it.start(); session = it }
+        session ?: SessionManager(false).also { it.start(SessionParams(phoneSettings())); session = it }
+
+    /**
+     * libtorrent's defaults suit a desktop. On a phone they compete with the reader for CPU and
+     * memory, so keep connections and disk/hash threads modest.
+     */
+    private fun phoneSettings(): SettingsPack = SettingsPack()
+        .connectionsLimit(60)
+        .activeDownloads(2)
+        .setInteger(settings_pack.int_types.aio_threads.swigValue(), 2)
+        .setInteger(settings_pack.int_types.hashing_threads.swigValue(), 1)
 
     fun start(context: Context, id: String, magnet: String, title: String, keepSharing: Boolean = false) {
         if (jobs.containsKey(id)) return
@@ -99,7 +112,7 @@ object TorrentEngine {
 
     private fun run(job: Job, root: File, out: File) {
         try {
-            root.deleteRecursively()
+            // Keep what an earlier run fetched: libtorrent checks it and carries on from there.
             root.mkdirs()
             val s = session()
             listener?.onProgress(job.id, job.title, 0, 0, 0)
@@ -135,6 +148,7 @@ object TorrentEngine {
             var lastProgressAt = System.currentTimeMillis()
             var lastDone = -1L
             while (!job.cancelled) {
+                if (!handle.isValid) { if (job.cancelled) return; throw TorrentError("Download failed") }
                 val progress = handle.fileProgress()
                 val done = wanted.sumOf { progress.getOrElse(it) { 0L } }
                 job.progress = if (size > 0) done.toDouble() / size else 0.0

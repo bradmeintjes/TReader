@@ -49,9 +49,15 @@ export interface DownloadRecord {
   progress: number
   error?: string
   createdAt: number
-  /** Torrents: how many ebooks it holds, and how many are in the library so far. */
+  /** Torrents: how many ebooks it holds, and the books already in the library (each once). */
   books?: number
-  added?: number
+  delivered?: Delivered[]
+}
+
+/** A book a download has put in the library; duplicate = it was there before. */
+export interface Delivered {
+  id: string
+  duplicate: boolean
 }
 
 interface TReaderDB extends DBSchema {

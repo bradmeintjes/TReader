@@ -21,6 +21,8 @@ const native = () => Capacitor.isNativePlatform()
 
 const DIR = Directory.Data
 const ROOT = 'books'
+/** Bytes per bridge call when saving a book on Android. */
+const WRITE_CHUNK = 512 * 1024
 
 export function bytesToBase64(bytes: Uint8Array): string {
   let s = ''
@@ -49,8 +51,19 @@ async function ensureRoot() {
 export const bookFiles = {
   async write(name: string, data: Uint8Array): Promise<void> {
     await ensureRoot()
-    await Filesystem.writeFile({ path: `${ROOT}/${name}`, directory: DIR, data: bytesToBase64(data) })
-    if (native()) await bookStore.adopt({ name })
+    const path = `${ROOT}/${name}`
+    if (!native()) {
+      await Filesystem.writeFile({ path, directory: DIR, data: bytesToBase64(data) })
+      return
+    }
+    // In small pieces: one huge base64 string can stall the reader and run the WebView out
+    // of memory, which is what made big downloads crash the app mid-book.
+    for (let i = 0; i < Math.max(1, data.length); i += WRITE_CHUNK) {
+      const part = bytesToBase64(data.subarray(i, i + WRITE_CHUNK))
+      if (i === 0) await Filesystem.writeFile({ path, directory: DIR, data: part })
+      else await Filesystem.appendFile({ path, directory: DIR, data: part })
+    }
+    await bookStore.adopt({ name })
   },
 
   async read(name: string): Promise<Uint8Array> {
