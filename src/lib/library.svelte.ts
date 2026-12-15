@@ -3,7 +3,7 @@
 import { books, getSetting, setSetting, type BookRecord } from './db'
 import { bookFiles } from './files'
 import { detectFormat, looksLike, sha256Hex, titleFromFileName } from './formats'
-import { readDescription, readMeta, type BookMeta } from './bookmeta'
+import { readExtras, readMeta, type BookExtras, type BookMeta } from './bookmeta'
 
 export type ImportResult =
   | { status: 'added' | 'restored' | 'duplicate'; book: BookRecord }
@@ -11,12 +11,12 @@ export type ImportResult =
 
 export interface LibraryDeps {
   readMeta: (file: File) => Promise<BookMeta>
-  readDescription: (file: File) => Promise<string>
+  readExtras: (file: File) => Promise<BookExtras>
   files: Pick<typeof bookFiles, 'write' | 'remove' | 'exists' | 'read'>
   now: () => number
 }
 
-const defaultDeps: LibraryDeps = { readMeta, readDescription, files: bookFiles, now: () => Date.now() }
+const defaultDeps: LibraryDeps = { readMeta, readExtras, files: bookFiles, now: () => Date.now() }
 
 export const DEMO_BOOKS = ['demo/pride-and-prejudice.epub', 'demo/tell-tale-heart.pdf']
 const DEMO_SEEDED = 'library.demoSeeded'
@@ -84,7 +84,7 @@ export class Library {
         await this.save(restored)
         return { status: 'restored', book: restored }
       }
-      let meta: BookMeta = { title: '', author: '', description: '' }
+      let meta: BookMeta = { title: '', author: '', description: '', series: '' }
       try {
         meta = await withTimeout(this.deps.readMeta(new File([bytes], file.name, { type: file.type })), 20_000)
       } catch (e) {
@@ -99,6 +99,8 @@ export class Library {
         file: name,
         cover: meta.cover,
         description: meta.description,
+        series: meta.series,
+        seriesIndex: meta.seriesIndex,
         addedAt: this.deps.now(),
         progress: 0,
         ...extra,
@@ -120,19 +122,36 @@ export class Library {
 
   /** The book's summary, read from its file the first time for books added before summaries were kept. */
   async description(id: string): Promise<string> {
+    await this.extras(id)
+    return this.get(id)?.description ?? ''
+  }
+
+  /** Read the summary and series of a book added before they were kept (once). */
+  async extras(id: string) {
     const b = this.get(id)
-    if (!b) return ''
-    if (b.description !== undefined) return b.description
-    let description = ''
+    if (!b || (b.description !== undefined && b.series !== undefined)) return
+    let found: BookExtras
     try {
       const bytes = await this.deps.files.read(b.file)
-      description = await withTimeout(this.deps.readDescription(new File([bytes as BlobPart], b.file)), 20_000)
+      found = await withTimeout(this.deps.readExtras(new File([bytes as BlobPart], b.file)), 20_000)
     } catch (e) {
-      console.warn('Could not read summary', b.file, e)
-      return ''
+      console.warn('Could not read details', b.file, e)
+      return
     }
-    await this.update(id, { description })
-    return description
+    // Keep anything already set (e.g. typed in by hand).
+    const patch: Partial<BookRecord> = {}
+    if (b.description === undefined) patch.description = found.description
+    if (b.series === undefined) Object.assign(patch, { series: found.series, seriesIndex: found.seriesIndex })
+    await this.update(id, patch)
+  }
+
+  /** Fill in series and summaries for older books, one at a time, in the background. */
+  async backfill() {
+    for (const b of this.visible) {
+      if (b.series !== undefined && b.description !== undefined) continue
+      await this.extras(b.id)
+      await new Promise((r) => setTimeout(r, 50))
+    }
   }
 
   /** Take a book off the shelf and delete its file. Progress and bookmarks are kept. */

@@ -9,6 +9,7 @@
   import Downloads from './screens/Downloads.svelte'
   import Settings from './screens/Settings.svelte'
   import Reader from './screens/Reader.svelte'
+  import Series from './screens/Series.svelte'
   import { reading } from './lib/reading.svelte'
   import { downloads } from './lib/downloads.svelte'
   import { initIncoming } from './lib/incoming'
@@ -28,7 +29,8 @@
       ready = true
       // Let the splash screen go once the first screen has painted.
       requestAnimationFrame(() => requestAnimationFrame(() => void controls.appReady()))
-      void library.seedDemoBooksOnce()
+      // Older books learn their series and summary in the background.
+      void library.seedDemoBooksOnce().then(() => library.backfill())
       void downloads.init()
       void initIncoming()
     })
@@ -49,6 +51,8 @@
       <Downloads />
     {:else if nav.current.name === 'settings'}
       <Settings />
+    {:else if nav.current.name === 'series'}
+      <Series series={nav.current.series} />
     {:else if nav.current.name === 'reader'}
       {#key nav.current.bookId}
         <Reader bookId={nav.current.bookId} />

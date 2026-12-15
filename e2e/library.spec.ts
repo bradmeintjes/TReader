@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import path from 'node:path'
+import { longPress } from './touch.ts'
 
 const fixture = (name: string) => path.join(import.meta.dirname, 'fixtures', name)
 const grid = (page: Page) => page.locator('.grid')
@@ -103,4 +104,14 @@ test('the book menu shows the summary, and says when a book has none', async ({ 
   await expect(menu.getByTestId('book-summary')).toHaveCount(0)
   await menu.getByRole('button', { name: 'Book details' }).tap()
   await expect(menu.getByText('Not included in this book')).toBeVisible()
+})
+
+test('a touch long press opens the book menu, which stays open until a tap outside it', async ({ page }) => {
+  await longPress(page, page.getByRole('button', { name: 'Pride and Prejudice' }))
+  const menu = page.getByRole('dialog', { name: 'Book options' })
+  await expect(menu).toBeVisible()
+  await page.waitForTimeout(400)
+  await expect(menu).toBeVisible()
+  await page.touchscreen.tap(200, 120)
+  await expect(menu).toBeHidden()
 })

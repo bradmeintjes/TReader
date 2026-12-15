@@ -4,6 +4,7 @@ export type Screen =
   | { name: 'downloads' }
   | { name: 'settings' }
   | { name: 'reader'; bookId: string }
+  | { name: 'series'; series: string }
 
 class Nav {
   stack = $state<Screen[]>([{ name: 'library' }])

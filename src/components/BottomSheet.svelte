@@ -7,12 +7,21 @@
   let { label, onclose, children }: { label: string; onclose: () => void; children: Snippet } = $props()
 
   onMount(() => nav.pushOverlay(() => onclose()))
+
+  // Only a tap that starts on the scrim closes the sheet. The finger that long-pressed a
+  // book to open this sheet lifts over the scrim, and that must not close it again.
+  let pressed = false
+  const closeFromScrim = (e: MouseEvent) => {
+    if (pressed || e.detail === 0) onclose()
+    pressed = false
+  }
 </script>
 
 <button
   class="scrim"
   aria-label="Close"
-  onclick={onclose}
+  onpointerdown={() => (pressed = true)}
+  onclick={closeFromScrim}
   transition:fade={{ duration: 150 }}
   onoutrostart={(e) => (e.currentTarget.style.pointerEvents = 'none')}
   onintrostart={(e) => (e.currentTarget.style.pointerEvents = '')}></button>

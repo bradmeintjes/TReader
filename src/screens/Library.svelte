@@ -3,34 +3,44 @@
   import BookMenu from '../components/BookMenu.svelte'
   import Cover from '../components/Cover.svelte'
   import Icon from '../components/Icon.svelte'
+  import SeriesCard from '../components/SeriesCard.svelte'
+  import SortSheet from '../components/SortSheet.svelte'
   import type { BookFormat, BookRecord } from '../lib/db'
   import AddSheet from '../components/AddSheet.svelte'
   import { downloads } from '../lib/downloads.svelte'
   import { library } from '../lib/library.svelte'
   import { nav } from '../lib/nav.svelte'
   import { chooseFiles } from '../lib/picker'
+  import { appSettings } from '../lib/settings.svelte'
+  import { SORT_SHORT, shelfItems } from '../lib/shelf'
 
   let query = $state('')
-  let filter = $state<BookFormat | 'all'>('all')
+  let filter = $state<BookFormat | 'all' | 'finished'>('all')
   let menuFor = $state<string | null>(null)
   let adding = $state(false)
+  let sorting = $state(false)
+  let prefs = $derived(appSettings.shelf)
   let attention = $derived(downloads.attention)
 
   let shelf = $derived(library.visible)
   let formats = $derived([...new Set(shelf.map((b) => b.format))].sort())
+  // With Hide finished on, finished books live under their own "Finished" filter.
+  let finishedChip = $derived(prefs.hideFinished && shelf.some((b) => b.finished))
   let shown = $derived.by(() => {
     const q = query.trim().toLowerCase()
     return shelf.filter(
       (b) =>
-        (filter === 'all' || b.format === filter) &&
-        (!q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)),
+        (filter === 'finished' ? b.finished : (filter === 'all' || b.format === filter) && !(prefs.hideFinished && b.finished)) &&
+        (!q || [b.title, b.author, b.series ?? ''].some((t) => t.toLowerCase().includes(q))),
     )
   })
+  // Searching lists matching books one by one; otherwise series stack.
+  let items = $derived(shelfItems(shown, prefs.sort, prefs.groupSeries && !query.trim()))
   let current = $derived(query ? undefined : library.current)
   let menuBook = $derived(menuFor ? library.get(menuFor) : undefined)
 
   $effect(() => {
-    if (filter !== 'all' && !formats.includes(filter)) filter = 'all'
+    if (filter === 'finished' ? !finishedChip : filter !== 'all' && !formats.includes(filter)) filter = 'all'
   })
 
   function open(b: BookRecord) {
@@ -71,24 +81,34 @@
     </button>
   {/if}
 
-  {#if formats.length > 1}
-    <div class="chips" role="group" aria-label="Filter by format">
-      {#each ['all', ...formats] as f (f)}
-        <button class="chip" aria-pressed={filter === f} onclick={() => (filter = f as BookFormat | 'all')}>
-          {f === 'all' ? 'All' : f.toUpperCase()}
-        </button>
-      {/each}
+  <div class="filters">
+    <div class="chips" role="group" aria-label="Filter books">
+      {#if formats.length > 1 || finishedChip}
+        {#each ['all', ...(formats.length > 1 ? formats : []), ...(finishedChip ? ['finished'] : [])] as f (f)}
+          <button class="chip" aria-pressed={filter === f} onclick={() => (filter = f as typeof filter)}>
+            {f === 'all' ? 'All' : f === 'finished' ? 'Finished' : f.toUpperCase()}
+          </button>
+        {/each}
+      {/if}
     </div>
-  {/if}
+    <button class="sort" aria-label="Sort: {SORT_SHORT[prefs.sort]}" onclick={() => (sorting = true)}>
+      <Icon name="sort" size={16} stroke={2} />
+      {SORT_SHORT[prefs.sort]}
+    </button>
+  </div>
 
-  {#if shown.length}
+  {#if items.length}
     <div class="grid">
-      {#each shown as b (b.id)}
-        <BookCard book={b} onopen={() => open(b)} onmenu={() => (menuFor = b.id)} />
+      {#each items as item (item.kind === 'book' ? item.book.id : `series:${item.name}`)}
+        {#if item.kind === 'book'}
+          <BookCard book={item.book} onopen={() => open(item.book)} onmenu={() => (menuFor = item.book.id)} />
+        {:else}
+          <SeriesCard name={item.name} books={item.books} onopen={() => nav.go({ name: 'series', series: item.name })} />
+        {/if}
       {/each}
     </div>
   {:else if library.loaded && !library.busy}
-    <p class="empty muted">{query ? 'No matching books.' : 'No books yet.'}</p>
+    <p class="empty muted">{query ? 'No matching books.' : shelf.length ? 'All your books are finished.' : 'No books yet.'}</p>
   {/if}
 </div>
 
@@ -108,6 +128,10 @@
       adding = false
       nav.go({ name: 'downloads' })
     }} />
+{/if}
+
+{#if sorting}
+  <SortSheet onclose={() => (sorting = false)} />
 {/if}
 
 {#if menuBook}
@@ -255,6 +279,29 @@
     height: 5px;
     border-radius: 3px;
     background: var(--ui-hero-label);
+  }
+  .filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .filters .chips {
+    flex: 1;
+    min-width: 0;
+  }
+  .sort {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 18px;
+    border: 1px solid var(--ui-line);
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font-size: 14px;
+    font-weight: 600;
   }
   .chips {
     display: flex;

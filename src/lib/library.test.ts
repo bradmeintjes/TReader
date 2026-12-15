@@ -13,10 +13,11 @@ const deps = (): LibraryDeps => ({
     title: f.name.startsWith('x') ? '' : 'Meta ' + f.name,
     author: 'Someone',
     description: f.name.startsWith('x') ? '' : 'About ' + f.name,
+    series: '',
   }),
-  readDescription: async () => {
+  readExtras: async () => {
     descriptionReads++
-    return 'Read later'
+    return { description: 'Read later', series: 'Saga', seriesIndex: 2 }
   },
   files: {
     read: async (n) => stored.get(n)!,
@@ -132,5 +133,20 @@ describe('book summaries', () => {
     if (r.status !== 'added') throw new Error(r.status)
     expect(r.book.description).toBe('')
     expect(await lib.description(r.book.id)).toBe('')
+  })
+})
+
+describe('series backfill', () => {
+  it('fills in the series of older books once, keeping anything set by hand', async () => {
+    const a = await lib.importFile(pdf('a', 'a.pdf'))
+    const b = await lib.importFile(pdf('b', 'b.pdf'))
+    if (a.status !== 'added' || b.status !== 'added') throw new Error('import')
+    await lib.update(a.book.id, { series: undefined, description: undefined })
+    await lib.update(b.book.id, { series: undefined, description: 'Mine' })
+    await lib.backfill()
+    expect(lib.get(a.book.id)).toMatchObject({ series: 'Saga', seriesIndex: 2, description: 'Read later' })
+    expect(lib.get(b.book.id)).toMatchObject({ series: 'Saga', description: 'Mine' })
+    await lib.backfill()
+    expect(descriptionReads).toBe(2)
   })
 })

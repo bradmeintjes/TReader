@@ -21,3 +21,15 @@ export async function drag(page: Page, from: { x: number; y: number }, to: { x: 
   await send('touchEnd', to.x, to.y)
   await cdp.detach()
 }
+
+/** Hold a finger on an element (long press), then lift it. */
+export async function longPress(page: Page, target: import('@playwright/test').Locator, ms = 700) {
+  const box = (await target.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await page.waitForTimeout(ms)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
