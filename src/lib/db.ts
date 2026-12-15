@@ -29,6 +29,9 @@ export interface BookRecord {
   where?: string
   /** The book's own summary (blurb) as plain text; '' when it has none, unset until read. */
   description?: string
+  /** Series name ('' when none, unset until read) and the book's number in it. */
+  series?: string
+  seriesIndex?: number
 }
 
 export interface BookmarkRecord {

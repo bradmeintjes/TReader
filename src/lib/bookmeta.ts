@@ -7,13 +7,26 @@ export interface BookMeta {
   cover?: Blob
   /** Plain-text summary, '' when the book has none. */
   description: string
+  /** Series name ('' when none) and the book's number in it. */
+  series: string
+  seriesIndex?: number
 }
 
+/** What older books get filled in later: the summary and the series. */
+export type BookExtras = Pick<BookMeta, 'description' | 'series' | 'seriesIndex'>
+
 type LangMap = string | Record<string, string> | undefined
+type Collection = { name?: LangMap; position?: string | number }
 type Contributor = string | { name?: LangMap } | undefined
 
 interface FoliateBook {
-  metadata?: { title?: LangMap; author?: Contributor | Contributor[]; description?: LangMap }
+  metadata?: {
+    title?: LangMap
+    author?: Contributor | Contributor[]
+    description?: LangMap
+    belongsTo?: { series?: Collection | Collection[] | null }
+  }
+  loadText?: (path: string) => Promise<string | null>
   getCover?: () => Promise<Blob | null>
   destroy?: () => void
 }
@@ -50,20 +63,72 @@ export async function readMeta(file: File): Promise<BookMeta> {
     } catch {
       // No usable cover; the library draws one.
     }
-    return { title, author, cover, description: plainText(lang(book.metadata?.description)) }
+    return { title, author, cover, ...(await extras(book)) }
   } finally {
     book.destroy?.()
   }
 }
 
-/** Only the summary, for books added before summaries were kept. */
-export async function readDescription(file: File): Promise<string> {
+/** Only the summary and series, for books added before they were kept. */
+export async function readExtras(file: File): Promise<BookExtras> {
   const book = await makeBook(file)
   try {
-    return plainText(lang(book.metadata?.description))
+    return await extras(book)
   } finally {
     book.destroy?.()
   }
+}
+
+async function extras(book: FoliateBook): Promise<BookExtras> {
+  const description = plainText(lang(book.metadata?.description))
+  const found = seriesFrom(book.metadata?.belongsTo?.series) ?? (await opfSeries(book))
+  return { description, series: found?.name ?? '', seriesIndex: found?.index }
+}
+
+/** A position like "2" or "2.5"; anything else is no position. */
+const position = (p: unknown): number | undefined => {
+  const n = typeof p === 'number' ? p : parseFloat(String(p ?? ''))
+  return Number.isFinite(n) ? n : undefined
+}
+
+export function seriesFrom(s: Collection | Collection[] | null | undefined): { name: string; index?: number } | undefined {
+  const first = Array.isArray(s) ? s[0] : s
+  const name = lang(first?.name).trim()
+  return name ? { name, index: position(first?.position) } : undefined
+}
+
+/**
+ * EPUB 3 series (belongs-to-collection) straight from the package file, for when foliate's
+ * metadata leaves the name out.
+ */
+async function opfSeries(book: FoliateBook): Promise<{ name: string; index?: number } | undefined> {
+  if (!book.loadText) return undefined
+  try {
+    const container = await book.loadText('META-INF/container.xml')
+    const opfPath = container && /full-path="([^"]+)"/.exec(container)?.[1]
+    const opf = opfPath && (await book.loadText(opfPath))
+    return opf ? seriesFromOpf(opf) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function seriesFromOpf(opf: string): { name: string; index?: number } | undefined {
+  const doc = new DOMParser().parseFromString(opf, 'application/xml')
+  const metas = [...doc.getElementsByTagName('meta')]
+  const refining = (id: string, prop: string) =>
+    metas.find((m) => m.getAttribute('refines') === `#${id}` && m.getAttribute('property') === prop)?.textContent?.trim()
+  for (const m of metas) {
+    if (m.getAttribute('property') !== 'belongs-to-collection') continue
+    const id = m.getAttribute('id') ?? ''
+    const type = id ? refining(id, 'collection-type') : undefined
+    if (type && type !== 'series') continue
+    const name = m.textContent?.trim()
+    if (name) return { name, index: position(id ? refining(id, 'group-position') : undefined) }
+  }
+  const calibre = (n: string) => metas.find((m) => m.getAttribute('name') === n)?.getAttribute('content')?.trim()
+  const name = calibre('calibre:series')
+  return name ? { name, index: position(calibre('calibre:series_index')) } : undefined
 }
 
 const BLOCKS = new Set(['P', 'DIV', 'BR', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'SECTION'])
