@@ -13,6 +13,16 @@
   }: { book: BookRecord; onclose: () => void; onopen?: (b: BookRecord) => void } = $props()
 
   let details = $state(false)
+  // The summary is kept with the book; older books read it from the file once.
+  let summary = $derived(book.description)
+  let expanded = $state(false)
+  $effect(() => {
+    if (book.description === undefined) void library.description(book.id)
+  })
+  $effect.pre(() => {
+    void book.id
+    expanded = false
+  })
   let pct = $derived(Math.round((book.finished ? 1 : book.progress) * 100))
   const date = (t?: number) => (t ? new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Never')
 
@@ -37,6 +47,18 @@
     </div>
   </div>
 
+  {#if summary}
+    <button
+      class="summary"
+      class:expanded
+      aria-label={expanded ? 'Summary' : 'Summary, tap to read all'}
+      aria-expanded={expanded}
+      data-testid="book-summary"
+      onclick={() => (expanded = !expanded)}>
+      <span class="text">{summary}</span>
+    </button>
+  {/if}
+
   {#if details}
     <dl class="details">
       <dt>Title</dt><dd>{book.title}</dd>
@@ -45,6 +67,7 @@
       <dt>Size</dt><dd>{formatSize(book.size)}</dd>
       <dt>Added</dt><dd>{date(book.addedAt)}</dd>
       <dt>Last read</dt><dd>{date(book.openedAt)}</dd>
+      {#if summary === ''}<dt>Summary</dt><dd class="muted">Not included in this book</dd>{/if}
     </dl>
   {:else}
     {#if onopen}
@@ -107,6 +130,35 @@
     height: 3px;
     border-radius: 2px;
     background: var(--ui-accent);
+  }
+  .summary {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 12px 10px 14px;
+    border: none;
+    border-bottom: 1px solid var(--ui-line);
+    background: transparent;
+    color: var(--ui-text);
+    text-align: left;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .text {
+    white-space: pre-line;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+  }
+  .expanded .text {
+    display: block;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+    max-height: 40vh;
+    overflow-y: auto;
   }
   .item {
     height: 52px;
