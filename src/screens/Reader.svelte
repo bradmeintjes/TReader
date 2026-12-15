@@ -115,24 +115,55 @@
   function guardTaps(win: Window) {
     let x = 0
     let y = 0
+    let lastX = 0
+    let lastY = 0
     let moved = false
+    let multi = false
     const opts = { capture: true, passive: true }
     win.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 1) {
+        multi = true
+        return
+      }
+      multi = false
       const t = e.changedTouches[0]
-      x = t?.screenX ?? 0
-      y = t?.screenY ?? 0
+      x = lastX = t?.screenX ?? 0
+      y = lastY = t?.screenY ?? 0
       moved = false
     }, opts)
     win.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 1) multi = true
       const t = e.changedTouches[0]
-      if (t && Math.hypot(t.screenX - x, t.screenY - y) > 10) moved = true
+      if (!t) return
+      lastX = t.screenX
+      lastY = t.screenY
+      if (Math.hypot(lastX - x, lastY - y) > 10) moved = true
     }, opts)
+    // Fixed layout: a one-finger sideways move belongs to us (a page turn), not to the
+    // browser. Vertical scrolling and pinch zoom are left alone.
+    win.addEventListener('touchmove', (e) => {
+      if (!session.fixed || multi || e.touches.length > 1) return
+      if (Math.abs(lastX - x) > Math.abs(lastY - y)) e.preventDefault()
+    }, { capture: true, passive: false })
     win.addEventListener('touchend', (e) => {
-      if (!moved && e.touches.length === 0) e.stopPropagation()
+      if (e.touches.length > 0) return
+      if (!moved) {
+        e.stopPropagation()
+        return
+      }
+      // PDFs and comics (fixed layout) have no swipe of their own: a clear sideways swipe
+      // turns the page, left for next and right for previous.
+      const dx = lastX - x
+      const dy = lastY - y
+      if (session.fixed && !multi && Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+        void (dx < 0 ? session.next() : session.prev())
+      }
     }, opts)
   }
 
   session.onLoad((doc) => {
+    // Swipes are page turns, never overscroll or history gestures.
+    doc.documentElement.style.overscrollBehavior = 'none'
     if (doc.defaultView) guardTaps(doc.defaultView)
     doc.addEventListener('click', (e) => onDocClick(e, doc))
     doc.addEventListener('keydown', onKey)

@@ -12,12 +12,15 @@
   import { downloads } from './lib/downloads.svelte'
   import { initIncoming } from './lib/incoming'
   import Toast from './components/Toast.svelte'
+  import LinkPrompt from './components/LinkPrompt.svelte'
+  import { promptForLinks } from './lib/links-prompt.svelte'
   import { library } from './lib/library.svelte'
   import { storage } from './lib/storage.svelte'
 
   let ready = $state(false)
 
   onMount(() => {
+    promptForLinks(document)
     watchSystemDark((d) => (appSettings.systemDark = d))
     onBackButton(() => nav.back())
     void Promise.all([appSettings.load(), library.load(), reading.load(), storage.load()]).then(() => {
@@ -49,7 +52,8 @@
       {/key}
     {/if}
   </div>
-  <Toast />
+  <LinkPrompt />
+<Toast />
 {/if}
 
 <style>
