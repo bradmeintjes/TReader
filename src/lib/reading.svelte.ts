@@ -43,25 +43,57 @@ export const DEFAULT_READING: ReadingSettings = {
   pdfInvert: false,
 }
 
-export interface PageTheme {
-  label: string
+export interface PageColors {
   bg: string
   text: string
   muted: string
+  rule: string
+  dark: boolean
+}
+
+type Palette = Omit<PageColors, 'dark'>
+
+export interface PageTheme {
+  label: string
   font: Exclude<FontId, 'theme' | 'publisher'>
   weight: number
+  /** Like Apple Books, each theme has its own light and dark colours. */
+  light: Palette & { dark?: boolean }
+  night: Palette
 }
 
 export const PAGE_THEMES: Record<PageThemeId, PageTheme> = {
-  classic: { label: 'Classic', bg: '#FFFFFF', text: '#1B1C1E', muted: '#62656B', font: 'literata', weight: 400 },
-  quiet: { label: 'Quiet', bg: '#4A4B4F', text: '#E6E6E8', muted: '#C2C3C8', font: 'system', weight: 400 },
-  paper: { label: 'Paper', bg: '#F3EAD7', text: '#3A2E20', muted: '#6B5B45', font: 'merriweather', weight: 400 },
-  bold: { label: 'Bold', bg: '#FFFFFF', text: '#000000', muted: '#55585E', font: 'system', weight: 700 },
-  calm: { label: 'Calm', bg: '#ECE3D3', text: '#433A2F', muted: '#665A4B', font: 'literata', weight: 400 },
-  focus: { label: 'Focus', bg: '#FFFCF2', text: '#22201C', muted: '#625E56', font: 'atkinson', weight: 400 },
+  classic: {
+    label: 'Classic', font: 'literata', weight: 400,
+    light: { bg: '#FFFFFF', text: '#1B1C1E', muted: '#62656B', rule: '#DDDDDD' },
+    night: { bg: '#000000', text: '#E4E4E6', muted: '#8E8E93', rule: '#2C2C2E' },
+  },
+  quiet: {
+    label: 'Quiet', font: 'system', weight: 400,
+    light: { bg: '#4A4B4F', text: '#E6E6E8', muted: '#C2C3C8', rule: '#6A6B70', dark: true },
+    night: { bg: '#2B2B2E', text: '#A9A9AE', muted: '#7C7C82', rule: '#3E3E42' },
+  },
+  paper: {
+    label: 'Paper', font: 'merriweather', weight: 400,
+    light: { bg: '#EDEBE6', text: '#2B2A28', muted: '#6D6A64', rule: '#D3CFC6' },
+    night: { bg: '#262624', text: '#DAD7D0', muted: '#96928A', rule: '#3A3936' },
+  },
+  bold: {
+    label: 'Bold', font: 'system', weight: 700,
+    light: { bg: '#FFFFFF', text: '#000000', muted: '#55585E', rule: '#DDDDDD' },
+    night: { bg: '#000000', text: '#FFFFFF', muted: '#A1A1A6', rule: '#2C2C2E' },
+  },
+  calm: {
+    label: 'Calm', font: 'literata', weight: 400,
+    light: { bg: '#EFE2C8', text: '#433A2F', muted: '#6E604E', rule: '#D8C9AC' },
+    night: { bg: '#3A3126', text: '#E5D6BB', muted: '#A9997F', rule: '#4D4234' },
+  },
+  focus: {
+    label: 'Focus', font: 'atkinson', weight: 400,
+    light: { bg: '#FFFAEB', text: '#22201C', muted: '#625E56', rule: '#E6DFC9' },
+    night: { bg: '#1F1D19', text: '#F2E6C9', muted: '#A39A86', rule: '#34312A' },
+  },
 }
-
-export const NIGHT = { bg: '#101114', text: '#D9D7D2', muted: '#9A9893', rule: '#2C2E33' }
 
 export const FONT_STACKS: Record<Exclude<FontId, 'theme' | 'publisher'>, string> = {
   literata: "'Literata Variable', Literata, Georgia, serif",
@@ -73,24 +105,16 @@ export const FONT_STACKS: Record<Exclude<FontId, 'theme' | 'publisher'>, string>
 export const LINE_HEIGHTS = [1.35, 1.55, 1.75, 1.95]
 export const MARGINS = ['4%', '7%', '11%']
 
-export interface PageColors {
-  bg: string
-  text: string
-  muted: string
-  rule: string
-  dark: boolean
+/** The theme's dark colours when "Dark pages in dark mode" is on and the app is dark. */
+export function themeColors(id: PageThemeId, night: boolean): PageColors {
+  const t = PAGE_THEMES[id]
+  if (night) return { ...t.night, dark: true }
+  const { dark, ...rest } = t.light
+  return { ...rest, dark: !!dark }
 }
 
 export function pageColors(s: ReadingSettings, appDark: boolean): PageColors {
-  const t = PAGE_THEMES[s.theme]
-  if (s.followDark && appDark && s.theme !== 'quiet') return { ...NIGHT, dark: true }
-  return {
-    bg: t.bg,
-    text: t.text,
-    muted: t.muted,
-    rule: s.theme === 'quiet' ? '#6A6B70' : '#DDDAD2',
-    dark: s.theme === 'quiet',
-  }
+  return themeColors(s.theme, s.followDark && appDark)
 }
 
 /** Stylesheet for the book's own documents. */

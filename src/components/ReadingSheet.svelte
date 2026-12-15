@@ -5,7 +5,7 @@
   import { nav } from '../lib/nav.svelte'
   import {
     FONT_STACKS,
-    NIGHT,
+    themeColors,
     PAGE_THEMES,
     reading,
     type FontId,
@@ -28,8 +28,8 @@
 
   function tile(id: PageThemeId) {
     const t = PAGE_THEMES[id]
-    const night = s.followDark && dark && id !== 'quiet'
-    return { bg: night ? NIGHT.bg : t.bg, text: night ? NIGHT.text : t.text, font: FONT_STACKS[t.font], weight: t.weight }
+    const c = themeColors(id, s.followDark && dark)
+    return { bg: c.bg, text: c.text, font: FONT_STACKS[t.font], weight: t.weight }
   }
 </script>
 
