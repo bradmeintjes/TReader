@@ -53,3 +53,26 @@ test('Auto follows the device setting', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
+
+test('colour theme changes from Settings and survives a reload', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings' }).tap()
+  const accent = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-accent'))
+  await expect(page.getByTestId('palette-value')).toHaveText('Forest')
+  expect(await accent()).toBe('#1F7A55')
+
+  await page.getByRole('button', { name: /Colour theme/ }).tap()
+  const sheet = page.getByRole('dialog', { name: 'Colour theme' })
+  await expect(sheet.getByRole('button', { name: 'Forest' })).toHaveAttribute('aria-pressed', 'true')
+  await sheet.getByRole('button', { name: 'Ink' }).tap()
+  await expect(sheet).toBeHidden()
+  await expect(page.getByTestId('palette-value')).toHaveText('Ink')
+  expect(await accent()).toBe('#1E2A44')
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(244, 241, 234)')
+
+  await page.reload()
+  expect(await accent()).toBe('#1E2A44')
+  await page.getByRole('button', { name: 'Settings' }).tap()
+  await expect(page.getByTestId('palette-value')).toHaveText('Ink')
+})

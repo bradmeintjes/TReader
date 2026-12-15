@@ -12,3 +12,15 @@ describe('theme', () => {
     expect(Object.keys(forest.dark).sort()).toEqual(Object.keys(forest.light).sort())
   })
 })
+
+import { PALETTES, PALETTE_IDS } from './theme'
+
+describe('palettes', () => {
+  it('every palette defines every token in light and dark', () => {
+    const keys = Object.keys(PALETTES.forest.light).sort()
+    for (const id of PALETTE_IDS) {
+      expect(Object.keys(PALETTES[id].light).sort()).toEqual(keys)
+      expect(Object.keys(PALETTES[id].dark).sort()).toEqual(keys)
+    }
+  })
+})

@@ -30,7 +30,7 @@
 
   $effect(() => {
     const mode = appSettings.theme
-    applyTheme(mode)
+    applyTheme(mode, appSettings.palette)
     void setSystemBars(mode)
   })
 </script>
