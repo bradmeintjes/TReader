@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { settingSaved } from './settings.ts'
 
 const pageOf = (page: Page) => page.getByTestId('page-of')
 const totalPages = async (page: Page) => Number((await pageOf(page).textContent())!.split(' of ')[1])
@@ -20,6 +21,7 @@ test('theme tiles recolour the page and persist', async ({ page }) => {
   await expect(reader).toHaveCSS('background-color', 'rgb(237, 235, 230)')
   await expect(sheet.getByRole('button', { name: /Paper/ })).toHaveAttribute('aria-pressed', 'true')
 
+  await settingSaved(page, 'reading', { theme: 'paper' })
   await page.reload()
   await page.getByRole('button', { name: 'Pride and Prejudice' }).first().tap()
   await expect(page.getByTestId('reader')).toHaveCSS('background-color', 'rgb(237, 235, 230)')
