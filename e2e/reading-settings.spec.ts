@@ -17,12 +17,30 @@ test('theme tiles recolour the page and persist', async ({ page }) => {
   await page.getByRole('button', { name: 'Themes and settings' }).click()
   const sheet = page.getByRole('dialog', { name: 'Themes and settings' })
   await sheet.getByRole('button', { name: /Paper/ }).click()
-  await expect(reader).toHaveCSS('background-color', 'rgb(243, 234, 215)')
+  await expect(reader).toHaveCSS('background-color', 'rgb(237, 235, 230)')
   await expect(sheet.getByRole('button', { name: /Paper/ })).toHaveAttribute('aria-pressed', 'true')
 
   await page.reload()
   await page.getByRole('button', { name: 'Pride and Prejudice' }).first().click()
-  await expect(page.getByTestId('reader')).toHaveCSS('background-color', 'rgb(243, 234, 215)')
+  await expect(page.getByTestId('reader')).toHaveCSS('background-color', 'rgb(237, 235, 230)')
+})
+
+test('in dark mode each theme has its own dark colours', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openBook(page, 'Pride and Prejudice')
+  const reader = page.getByTestId('reader')
+  await page.getByRole('button', { name: 'Themes and settings' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Themes and settings' })
+  const seen = new Set<string>()
+  for (const name of ['Classic', 'Quiet', 'Paper', 'Calm', 'Focus']) {
+    await sheet.getByRole('button', { name: new RegExp(name) }).click()
+    await expect(sheet.getByRole('button', { name: new RegExp(name) })).toHaveAttribute('aria-pressed', 'true')
+    seen.add(await reader.evaluate((el) => getComputedStyle(el).backgroundColor))
+  }
+  expect(seen.size).toBe(5)
+  // Calm stays warm at night.
+  await sheet.getByRole('button', { name: /Calm/ }).click()
+  await expect(reader).toHaveCSS('background-color', 'rgb(58, 49, 38)')
 })
 
 test('text size does not change the fixed page numbers', async ({ page }) => {
