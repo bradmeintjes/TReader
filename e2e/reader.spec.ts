@@ -214,3 +214,57 @@ test('FB2 and CBZ open too', async ({ page }) => {
   await tapPage(page, 0.8)
   await expect(pageOf(page)).toHaveText('2 of 3')
 })
+
+test('a swipe turns PDF pages, both ways', async ({ page }) => {
+  await openBook(page, 'The Tell-Tale Heart')
+  await expect(pageOf(page)).toHaveText('1 of 10')
+  const box = (await page.getByTestId('reader').boundingBox())!
+  const y = box.y + box.height / 2
+  await drag(page, { x: box.width * 0.85, y }, { x: box.width * 0.2, y })
+  await expect(pageOf(page)).toHaveText('2 of 10')
+  await drag(page, { x: box.width * 0.2, y }, { x: box.width * 0.85, y })
+  await expect(pageOf(page)).toHaveText('1 of 10')
+})
+
+test('a link in a book asks before opening', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as any).opened = []
+    window.open = ((url: string) => {
+      ;(window as any).opened.push(url)
+      return null
+    }) as typeof window.open
+  })
+  await openBook(page, 'Pride and Prejudice')
+  // The imprint page links to Standard Ebooks.
+  const imprint = await page.evaluate(() => {
+    const v = document.querySelector('foliate-view') as any
+    return v.book.sections.findIndex((s: any) => String(s.id).includes('imprint'))
+  })
+  await page.evaluate((i) => (document.querySelector('foliate-view') as any).renderer.goTo({ index: i, anchor: 0 }), imprint)
+  await settle(page)
+  // The book's frame sits in a closed shadow root, so find the link's spot on screen and
+  // tap there with a finger.
+  const tapLink = async () => {
+    const at = await page.evaluate(() => {
+      const r = (document.querySelector('foliate-view') as any).renderer
+      const doc: Document = r.getContents()[0].doc
+      const a = doc.querySelector('a[href^="https://"]')!
+      const box = a.getBoundingClientRect()
+      const frame = doc.defaultView!.frameElement!.getBoundingClientRect()
+      return { x: frame.left + box.left + box.width / 2, y: frame.top + box.top + box.height / 2 }
+    })
+    await page.touchscreen.tap(at.x, at.y)
+  }
+  await tapLink()
+  const prompt = page.getByRole('dialog', { name: 'Open link?' })
+  await expect(prompt).toContainText('https://')
+  await prompt.getByRole('button', { name: 'Cancel' }).tap()
+  await expect(prompt).toBeHidden()
+  expect(await page.evaluate(() => (window as any).opened)).toEqual([])
+
+  await tapLink()
+  await prompt.getByRole('button', { name: 'Open' }).tap()
+  const opened: string[] = await page.evaluate(() => (window as any).opened)
+  expect(opened).toHaveLength(1)
+  expect(opened[0]).toMatch(/^https:\/\//)
+})

@@ -1,5 +1,6 @@
 // Drives a foliate-js <foliate-view> for one open book.
 import { foliateUrl } from '../bookmeta'
+import { linkPrompt } from '../links-prompt.svelte'
 import type { BookRecord } from '../db'
 import { bookFiles } from '../files'
 import {
@@ -115,6 +116,12 @@ export class ReaderSession {
       container.append(view)
       this.view = view
       view.addEventListener('relocate', (e) => this.handleRelocate((e as CustomEvent<Relocate>).detail))
+      // Links out of the book ask first (foliate-js would open them straight away).
+      view.addEventListener('external-link', (e) => {
+        e.preventDefault()
+        const { href_ } = (e as CustomEvent<{ href_: string }>).detail
+        linkPrompt.ask(href_)
+      })
       view.addEventListener('load', (e) => {
         const { doc } = (e as CustomEvent<{ doc: Document }>).detail
         for (const fn of this.loadListeners) fn(doc)
