@@ -116,16 +116,24 @@
 
 <style>
   .library {
-    padding-top: calc(18px + var(--safe-top));
+    padding-top: 0;
     padding-left: calc(20px + var(--safe-left));
     padding-right: calc(20px + var(--safe-right));
     padding-bottom: calc(100px + var(--safe-bottom));
     gap: 18px;
   }
+  /* Search and buttons stay put while the library scrolls under them. */
   .top {
     display: flex;
     align-items: center;
     gap: 6px;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    flex-shrink: 0;
+    margin: 0 calc(-20px - var(--safe-right)) -8px calc(-20px - var(--safe-left));
+    padding: calc(18px + var(--safe-top)) calc(20px + var(--safe-right)) 8px calc(20px + var(--safe-left));
+    background: var(--ui-bg);
   }
   .search {
     flex: 1;
