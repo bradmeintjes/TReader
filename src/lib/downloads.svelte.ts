@@ -1,6 +1,6 @@
 // Downloads: direct http(s) links and magnet links (torrents run natively in a foreground service).
 // Finished books go straight into the library and leave this list.
-import { db, type DownloadRecord } from './db'
+import { db, type Delivered, type DownloadRecord } from './db'
 import { library } from './library.svelte'
 import { parseLink } from './links'
 import { nativeDownloads, readNativeFile } from './native'
@@ -43,20 +43,19 @@ export class Downloads {
     if (!d) return
     const rename = !!title && title !== d.title
     const counted = !!books && books !== d.books
+    // Progress comes often; only touch the screen when it visibly moves.
+    if (!rename && !counted && d.status === 'running' && !visiblyMoved(d.progress, progress)) return
     const patch: Partial<DownloadRecord> = { status: 'running', progress }
     if (rename) patch.title = title
     if (counted) patch.books = books
     await this.patch(id, patch, rename || counted)
   }
 
-  /** Books a torrent has already delivered, for the final message. */
-  private early = new Map<string, { title: string; duplicate: boolean }[]>()
-  private queues = new Map<string, Promise<void>>()
+  /** Every download's events run one at a time, so imports never pile up or race cleanup. */
+  private queue: Promise<void> = Promise.resolve()
 
-  /** Run one download's events one after another, so cleanup never races an import. */
-  private inOrder(id: string, work: () => Promise<void>) {
-    const next = (this.queues.get(id) ?? Promise.resolve()).then(work, work)
-    this.queues.set(id, next.catch(() => {}))
+  private inOrder(_id: string, work: () => Promise<void>) {
+    this.queue = this.queue.then(work, work).catch(() => {})
   }
 
   /** A torrent with several books hands each one over as soon as it is complete. */
@@ -64,11 +63,10 @@ export class Downloads {
     try {
       const r = await library.importFile(await readNativeFile(path, name))
       if (!('book' in r)) return
-      const list = this.early.get(id) ?? []
-      list.push({ title: r.book.title, duplicate: r.status === 'duplicate' })
-      this.early.set(id, list)
       const d = this.items.find((x) => x.id === id)
-      if (d) await this.patch(id, { added: (d.added ?? 0) + 1 })
+      if (!d) return
+      const delivered = deliver(d.delivered, r.book.id, r.status === 'duplicate')
+      if (delivered !== d.delivered) await this.patch(id, { delivered })
     } catch {
       // The final step reports anything that went wrong.
     }
@@ -112,8 +110,8 @@ export class Downloads {
   async retry(id: string) {
     const d = this.items.find((x) => x.id === id)
     if (!d) return
-    this.early.delete(id)
-    await this.patch(id, { status: 'queued', progress: 0, error: undefined, added: 0 })
+    // Books it already delivered stay counted, so a retry never counts them twice.
+    await this.patch(id, { status: 'queued', progress: 0, error: undefined })
     void this.run(d)
   }
 
@@ -173,11 +171,9 @@ export class Downloads {
 
   private async finish(id: string, files: File | File[]) {
     const results = await library.importFiles(Array.isArray(files) ? files : [files])
-    const books = [
-      ...(this.early.get(id) ?? []),
-      ...results.flatMap((r) => ('book' in r ? [{ title: r.book.title, duplicate: r.status === 'duplicate' }] : [])),
-    ]
-    this.early.delete(id)
+    let delivered = this.items.find((x) => x.id === id)?.delivered
+    for (const r of results) if ('book' in r) delivered = deliver(delivered, r.book.id, r.status === 'duplicate')
+    const books = (delivered ?? []).map((b) => ({ title: library.get(b.id)?.title ?? 'The book', duplicate: b.duplicate }))
     if (!books.length) {
       await this.fail(id, 'No valid book file')
       return
@@ -190,6 +186,20 @@ export class Downloads {
   private async fail(id: string, message: string) {
     await this.patch(id, { status: 'failed', error: message })
   }
+}
+
+/**
+ * Add a book to a download's delivered list once. A resumed or retried torrent hands the same
+ * files over again; they count once, and keep the first answer to "was it there before?".
+ */
+export function deliver(list: Delivered[] | undefined, id: string, duplicate: boolean): Delivered[] {
+  const current = list ?? []
+  return current.some((b) => b.id === id) ? current : [...current, { id, duplicate }]
+}
+
+/** Whether progress moved enough (half a percent, or finished) to be worth showing. */
+export function visiblyMoved(before: number, after: number): boolean {
+  return after >= 1 || Math.abs(after - before) >= 0.005
 }
 
 /** "Emma is in your library." or "3 books are in your library." */
