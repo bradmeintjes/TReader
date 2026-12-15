@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { drag } from './touch.ts'
 
 test('opens to the library with its top row', async ({ page }) => {
   await page.goto('/')
@@ -75,4 +76,27 @@ test('colour theme changes from Settings and survives a reload', async ({ page }
   expect(await accent()).toBe('#1E2A44')
   await page.getByRole('button', { name: 'Settings' }).tap()
   await expect(page.getByTestId('palette-value')).toHaveText('Ink')
+})
+
+test('search and buttons stay at the top while the library scrolls', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByPlaceholder('Search')).toBeVisible()
+  // Make the shelf taller than the screen, then scroll to its end with a touch drag.
+  await page.locator('.library').evaluate((el) => {
+    const spacer = document.createElement('div')
+    spacer.style.height = '3000px'
+    spacer.style.flexShrink = '0'
+    el.appendChild(spacer)
+  })
+  await drag(page, { x: 200, y: 700 }, { x: 200, y: 100 }, 10)
+  await page.locator('.library').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await expect.poll(() => page.locator('.library').evaluate((el) => el.scrollTop)).toBeGreaterThan(1000)
+  for (const target of [page.getByPlaceholder('Search'), page.getByRole('button', { name: 'Settings' })]) {
+    const box = (await target.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeLessThan(80)
+  }
+  // The bar stays on top of the shelf and still takes taps.
+  await page.getByRole('button', { name: 'Downloads' }).tap()
+  await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible()
 })
