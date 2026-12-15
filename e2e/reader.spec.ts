@@ -76,7 +76,7 @@ test('a swipe inside the text turns the page', async ({ page }) => {
   const before = await settle(page)
   const cdp = await page.context().newCDPSession(page)
   const y = box.height / 2
-  const touch = (type: string, x: number) =>
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) =>
     cdp.send('Input.dispatchTouchEvent', {
       type,
       touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
