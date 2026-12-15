@@ -1,8 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { fly } from 'svelte/transition'
+  import BottomSheet from './BottomSheet.svelte'
   import Icon from './Icon.svelte'
-  import { nav } from '../lib/nav.svelte'
   import {
     FONT_STACKS,
     themeColors,
@@ -15,8 +13,6 @@
   import { appSettings } from '../lib/settings.svelte'
 
   let { pdf, onclose }: { pdf: boolean; onclose: () => void } = $props()
-
-  onMount(() => nav.pushOverlay(() => onclose()))
 
   let s = $derived(reading.s)
   let custom = $state(false)
@@ -33,12 +29,9 @@
   }
 </script>
 
-<button class="outside" aria-label="Close themes and settings" onclick={onclose}></button>
-<div class="sheet" role="dialog" aria-label="Themes and settings" transition:fly={{ y: 200, duration: 180 }}>
-  <div class="head">
-    <h2>Themes and settings</h2>
-    <button class="x" aria-label="Close" onclick={onclose}><Icon name="close" size={14} stroke={2.6} /></button>
-  </div>
+<BottomSheet label="Themes and settings" floating scrim={false} {onclose}>
+<div class="body">
+  <h2>Themes and settings</h2>
 
   {#if pdf}
     <div class="seg" role="group" aria-label="Fit">
@@ -123,6 +116,7 @@
     </div>
   {/if}
 </div>
+</BottomSheet>
 
 {#snippet sw(label: string, on: boolean, toggle: () => void)}
   <div class="opt">
@@ -143,56 +137,18 @@
 {/snippet}
 
 <style>
-  .outside {
-    position: fixed;
-    inset: 0;
-    border: none;
-    padding: 0;
-    background: transparent;
-    z-index: 20;
-  }
-  .sheet {
-    position: fixed;
-    left: calc(8px + var(--safe-left));
-    right: calc(8px + var(--safe-right));
-    bottom: calc(8px + var(--safe-bottom));
-    z-index: 21;
-    max-height: min(560px, 75vh);
-    max-width: 560px;
-    margin: 0 auto;
-    overflow-y: auto;
-    border-radius: 18px;
-    background: var(--ui-surface);
-    color: var(--ui-text);
-    padding: 12px 16px 16px;
+  .body {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    box-shadow: 0 8px 36px rgba(0, 0, 0, 0.25);
   }
-  .sheet > :global(*) {
+  .body > :global(*) {
     flex-shrink: 0;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
   }
   h2 {
     margin: 0;
     font-size: 17px;
     font-weight: 700;
-  }
-  .x {
-    width: 32px;
-    height: 32px;
-    border-radius: 16px;
-    border: none;
-    background: var(--ui-chip);
-    color: var(--ui-text);
-    display: flex;
-    align-items: center;
-    justify-content: center;
   }
   .row2 {
     display: flex;
