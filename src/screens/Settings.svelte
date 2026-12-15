@@ -9,8 +9,15 @@
   import { lastBackupLabel } from '../lib/backup'
   import { isNative } from '../lib/platform'
   import { restoreMessage, storage } from '../lib/storage.svelte'
+  import { PALETTES, PALETTE_IDS, PALETTE_LABELS, type PaletteId } from '../lib/theme'
+
+  const pickPalette = (id: PaletteId) => {
+    void appSettings.setPalette(id)
+    paletteSheet = false
+  }
 
   let folderSheet = $state(false)
+  let paletteSheet = $state(false)
 
   async function attempt(work: () => Promise<void>) {
     try {
@@ -73,13 +80,13 @@
   <section>
     <h2>APPEARANCE</h2>
     <div class="card-list">
-      <div class="row">
+      <button class="row" onclick={() => (paletteSheet = true)}>
         <span class="labels">
           <span class="label">Colour theme</span>
           <span class="sub">Accent colours for the app</span>
         </span>
-        <span class="value">Forest</span>
-      </div>
+        <span class="value" data-testid="palette-value">{PALETTE_LABELS[appSettings.palette]}</span>
+      </button>
       <button class="row divided" onclick={() => appSettings.cycleDarkMode()}>
         <span class="labels">
           <span class="label">Dark mode</span>
@@ -155,6 +162,21 @@
   </section>
 </div>
 
+{#if paletteSheet}
+  <BottomSheet label="Colour theme" onclose={() => (paletteSheet = false)}>
+    {#each PALETTE_IDS as id (id)}
+      {@const p = PALETTES[id][appSettings.theme]}
+      <button class="item palette" aria-pressed={appSettings.palette === id} onclick={() => pickPalette(id)}>
+        <span class="swatch" style:background={p.hero} aria-hidden="true">
+          <span style:background={p.accent}></span>
+          <span style:background={p.heroLabel}></span>
+        </span>
+        {PALETTE_LABELS[id]}
+      </button>
+    {/each}
+  </BottomSheet>
+{/if}
+
 {#if folderSheet}
   <BottomSheet label="Book folder" onclose={() => (folderSheet = false)}>
     <button class="item" onclick={pickFolder}>Choose another folder</button>
@@ -163,6 +185,30 @@
 {/if}
 
 <style>
+  .palette {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .palette[aria-pressed='true'] {
+    background: var(--ui-chip);
+    font-weight: 700;
+  }
+  .swatch {
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .swatch span {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+  }
   .item {
     height: 52px;
     padding: 0 10px;
