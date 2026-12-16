@@ -3,7 +3,6 @@ package io.github.bradmeintjes.treader
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.ActionMode
 import android.view.KeyEvent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -38,12 +37,6 @@ class MainActivity : BridgeActivity() {
     }
 
     private fun incoming() = bridge?.getPlugin("Incoming")?.instance as? IncomingPlugin
-
-    override fun onActionModeStarted(mode: ActionMode) {
-        super.onActionModeStarted(mode)
-        // In the reader, selected text gets TReader's own toolbar instead of Copy/Share.
-        if (TextMenu.hidden) mode.menu.clear()
-    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val controls = bridge?.getPlugin("ReaderControls")?.instance as? ReaderControlsPlugin
