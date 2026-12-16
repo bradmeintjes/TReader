@@ -270,3 +270,46 @@ for (const width of [360, 412]) {
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1)
   })
 }
+
+/** On-screen boxes of the highlight fill and of its note mark. */
+async function noteGeometry(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true })
+  let fill: number | undefined
+  let mark: number | undefined
+  const walk = (n: any) => {
+    const attrs: string[] = n.attributes ?? []
+    for (let i = 0; i < attrs.length; i += 2) {
+      if (attrs[i] === 'data-highlight') fill = n.children?.[0]?.nodeId
+      if (attrs[i] === 'data-note-mark') mark = n.nodeId
+    }
+    for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? []), ...(n.contentDocument ? [n.contentDocument] : [])]) walk(c)
+  }
+  walk(root)
+  const box = async (nodeId: number) => {
+    const { model } = await cdp.send('DOM.getBoxModel', { nodeId })
+    const xs = model.border.filter((_: number, i: number) => i % 2 === 0)
+    const ys = model.border.filter((_: number, i: number) => i % 2 === 1)
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
+  }
+  const out = { fill: await box(fill!), mark: await box(mark!) }
+  await cdp.detach()
+  return out
+}
+
+test('a note shows as an underline beneath the highlighted words, never over the text beside them', async ({ page }) => {
+  await openBook(page)
+  await selectWords(page, 1)
+  await page.getByRole('button', { name: 'Note' }).tap()
+  const sheet = page.getByRole('dialog', { name: 'Note' })
+  await sheet.getByRole('textbox', { name: 'Note' }).fill('Underlined.')
+  await sheet.getByRole('button', { name: 'Save' }).tap()
+  await expect.poll(async () => drawn(page)).toEqual({ colors: ['yellow'], notes: 1 })
+  const { fill, mark } = await noteGeometry(page)
+  // Within the highlighted word's width, so it can't touch the next word.
+  expect(mark.left).toBeGreaterThanOrEqual(fill.left)
+  expect(mark.right).toBeLessThanOrEqual(fill.right)
+  // Just under the word, in the gap before the next line.
+  expect(mark.top).toBeGreaterThanOrEqual(fill.bottom - 1)
+  expect(mark.bottom).toBeLessThanOrEqual(fill.bottom + 5)
+})

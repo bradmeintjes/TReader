@@ -42,6 +42,9 @@ interface Rect {
  * foliate-js draw function: soft colour behind each line of the range, and a small note
  * mark after the last line when the highlight has a note.
  */
+/** Distance from the bottom of a highlighted line to its note underline. */
+export const NOTE_GAP = 1.5
+
 export function drawHighlight(rects: Rect[], opts: { color?: HighlightColor; note?: boolean } = {}): SVGGElement {
   const style = COLOR_STYLE[opts.color ?? 'yellow'] ?? COLOR_STYLE.yellow
   const g = document.createElementNS(SVG, 'g') as SVGGElement
@@ -59,18 +62,22 @@ export function drawHighlight(rects: Rect[], opts: { color?: HighlightColor; not
     fill.append(r)
   }
   g.append(fill)
-  const last = rects[rects.length - 1]
-  if (opts.note && last) {
-    // A small page with a folded corner, just after the last line.
-    const x = last.left + last.width + 4
-    const y = last.top + Math.max(0, (last.height - 12) / 2)
-    const mark = document.createElementNS(SVG, 'path')
-    mark.setAttribute('d', `M${x} ${y}h6l4 4v8h-10z`)
-    mark.setAttribute('fill', 'none')
-    mark.setAttribute('stroke', style.ink)
-    mark.setAttribute('stroke-width', '1.5')
-    mark.setAttribute('stroke-linejoin', 'round')
+  if (opts.note && rects.length) {
+    // A dashed underline under every line of the highlight. It stays inside the
+    // highlighted words' own width, in the gap under the line, so it never covers text.
+    const mark = document.createElementNS(SVG, 'g')
     mark.setAttribute('data-note-mark', '')
+    mark.setAttribute('stroke', style.ink)
+    mark.setAttribute('stroke-width', '2')
+    mark.setAttribute('stroke-dasharray', '3 2.5')
+    mark.setAttribute('fill', 'none')
+    for (const { left, top, height, width } of rects) {
+      if (width < 2) continue
+      const y = top + height + NOTE_GAP
+      const line = document.createElementNS(SVG, 'path')
+      line.setAttribute('d', `M${left + 1} ${y}H${left + width - 1}`)
+      mark.append(line)
+    }
     g.append(mark)
   }
   return g
