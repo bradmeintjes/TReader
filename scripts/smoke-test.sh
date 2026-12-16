@@ -45,7 +45,15 @@ center() { # centre of the first node whose attributes match $1
     awk '{ print int(($1+$3)/2), int(($2+$4)/2) }'
 }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; adb pull /sdcard/ui.xml smoke/ui.xml >/dev/null 2>&1 || true; }
-read -r bx by <<<"$(center 'content-desc="Pride and Prejudice"')"
+# WebView reports an aria-label as text or content-desc depending on the version.
+pos="$(center 'content-desc="Pride and Prejudice"')"
+[[ -n "$pos" ]] || pos="$(center 'text="Pride and Prejudice"')"
+if [[ -z "$pos" ]]; then
+  echo "::error::Couldn't find the demo book's cover to open it"
+  grep -o '<node [^>]*Pride and Prejudice[^>]*>' smoke/ui.xml | head -5 || true
+  exit 1
+fi
+read -r bx by <<<"$pos"
 adb shell input tap "$bx" "$by"
 opened=""
 for _ in $(seq 1 15); do
