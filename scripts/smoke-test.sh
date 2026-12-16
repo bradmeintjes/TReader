@@ -42,7 +42,7 @@ fi
 center() { # centre of the first node whose attributes match $1
   grep -o "<node [^>]*$1[^>]*>" smoke/ui.xml | head -1 |
     sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' |
-    awk '{ print int(($1+$3)/2), int(($2+$4)/2) }'
+    awk '{ print int(($1+$3)/2), int(($2+$4)/2) }' || true
 }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; adb pull /sdcard/ui.xml smoke/ui.xml >/dev/null 2>&1 || true; }
 # WebView reports an aria-label as text or content-desc depending on the version.
@@ -54,6 +54,7 @@ if [[ -z "$pos" ]]; then
   exit 1
 fi
 read -r bx by <<<"$pos"
+echo "Opening the demo book at $bx,$by"
 adb shell input tap "$bx" "$by"
 opened=""
 for _ in $(seq 1 15); do
@@ -61,6 +62,7 @@ for _ in $(seq 1 15); do
   if grep -q 'Themes and settings' smoke/ui.xml && ! grep -q 'Opening' smoke/ui.xml; then opened=yes; break; fi
 done
 if [[ -z "$opened" ]]; then echo "::error::The demo book did not open"; exit 1; fi
+echo "Book open; long-pressing text"
 sleep 2
 size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
 w=${size%x*}; h=${size#*x}
