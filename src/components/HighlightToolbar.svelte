@@ -110,8 +110,12 @@
     margin: 0 4px;
   }
   .act {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
     height: 44px;
+    padding: 0 2px;
+    white-space: nowrap;
+    line-height: 1.2;
     border: none;
     background: transparent;
     color: #fff;
@@ -121,5 +125,8 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
+  }
+  .act :global(svg) {
+    flex-shrink: 0;
   }
 </style>
