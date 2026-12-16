@@ -238,3 +238,35 @@ test('the colour of an existing highlight can be changed by selecting it again',
   await openHighlights(page)
   await expect(page.getByTestId('highlight-row')).toHaveCount(1)
 })
+
+for (const width of [360, 412]) {
+  test(`toolbar actions show a full-size icon over a one-line label on a ${width}px screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await openBook(page)
+    await selectWords(page)
+    const bar = page.getByRole('toolbar', { name: 'Highlight' })
+    const box = (await bar.boundingBox())!
+    const tops: number[] = []
+    for (const name of ['Note', 'Look up', 'Copy']) {
+      const button = bar.getByRole('button', { name, exact: true })
+      const m = await button.evaluate((b) => {
+        const icon = b.querySelector('svg')!.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(b.lastChild!)
+        const lines = range.getClientRects().length
+        const text = range.getBoundingClientRect()
+        const r = b.getBoundingClientRect()
+        return { iw: icon.width, ih: icon.height, iTop: icon.top, lines, tLeft: text.left, tRight: text.right, left: r.left, right: r.right }
+      })
+      expect(m.iw, `${name} icon width`).toBe(16)
+      expect(m.ih, `${name} icon height`).toBe(16)
+      expect(m.lines, `${name} label lines`).toBe(1)
+      expect(m.tLeft, `${name} label fits`).toBeGreaterThanOrEqual(m.left)
+      expect(m.tRight, `${name} label fits`).toBeLessThanOrEqual(m.right)
+      expect(m.right).toBeLessThanOrEqual(box.x + box.width)
+      tops.push(m.iTop)
+    }
+    // The icons line up.
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1)
+  })
+}
