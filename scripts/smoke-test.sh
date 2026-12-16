@@ -74,6 +74,8 @@ for pct in 40 36 44 50 32; do
   if grep -q 'floating_toolbar' smoke/ui.xml || adb shell dumpsys window windows | grep -q 'PopupWindow'; then
     adb shell dumpsys window windows > smoke/windows.txt || true
     adb exec-out screencap -p > smoke/selection.png || true
+    echo "--- popup windows"; grep -n -A 12 'Window{.*PopupWindow' smoke/windows.txt | grep -E 'Window\{|mFrame|frame=|mAttrs|ty=|fl=|isVisible|mViewVisibility|mHasSurface' | head -40 || true
+    echo "--- ui nodes"; grep -o '<node [^>]*\(Copy\|Share\|Select all\|floating\)[^>]*>' smoke/ui.xml | head -10 || true
     echo "::error::Android's text selection bar showed over the reader"; exit 1
   fi
   if grep -q 'Look up' smoke/ui.xml; then toolbar=yes; break; fi
