@@ -70,8 +70,11 @@ toolbar=""
 for pct in 40 36 44 50 32; do
   adb shell input swipe $((w * 30 / 100)) $((h * pct / 100)) $((w * 30 / 100)) $((h * pct / 100)) 1200
   sleep 2; dump
-  # The floating bar is its own popup window, which a UI dump may leave out.
-  if grep -q 'floating_toolbar' smoke/ui.xml || adb shell dumpsys window windows | grep -q 'PopupWindow'; then
+  # The floating bar is its own popup window, which a UI dump may leave out. The two
+  # selection handles are small popups too (44x22), so only a wide popup counts as the bar.
+  wide=$(adb shell dumpsys window windows | grep -A 3 'Window{.*PopupWindow' |
+    sed -n 's/.*mAttrs={([^)]*)(\([^x)]*\)x[^)]*).*/\1/p' | awk '$1 !~ /^[0-9]+$/ || $1 > 100' | head -1 || true)
+  if grep -q 'floating_toolbar' smoke/ui.xml || [[ -n "$wide" ]]; then
     adb shell dumpsys window windows > smoke/windows.txt || true
     adb exec-out screencap -p > smoke/selection.png || true
     echo "--- popup windows"; grep -n -A 12 'Window{.*PopupWindow' smoke/windows.txt | grep -E 'Window\{|mFrame|frame=|mAttrs|ty=|fl=|isVisible|mViewVisibility|mHasSurface' | head -40 || true
